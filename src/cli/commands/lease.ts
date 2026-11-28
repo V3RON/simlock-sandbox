@@ -308,6 +308,7 @@ async function runLease(
   };
   let renewal: LeaseRenewal | undefined;
   let reconnect: Reconnect | undefined;
+  let slimHint: Promise<void> | undefined;
   try {
     const leaseInput = {
       allowDownload: values["allow-download"] === true,
@@ -396,14 +397,18 @@ async function runLease(
     const result = { ...grant, role: client.role };
     if (values["export-env"] === true) writeExportEnv(environment, result);
     else writeResult((value) => environment.stdout.write(value), result);
-    const categoriesOff = await slimCategoriesOff(client, grant.device, environment.clock);
-    if (categoriesOff.length > 0) {
+    const writeSlimHint = async (): Promise<void> => {
+      const categoriesOff = await slimCategoriesOff(client, grant.device, environment.clock);
+      if (categoriesOff.length === 0) return;
       const names = categoriesOff.map(escapeControl).join(", ");
       environment.stderr.write(
         `${JSON.stringify({ notice: `slim: ${names} off; use --except <name> or --mode full` })}\n`,
       );
+    };
+    if (termination === undefined) {
+      await writeSlimHint();
+      return 0;
     }
-    if (termination === undefined) return 0;
     if (connectionLost) return ERROR_TABLE.DAEMON_CONNECTION_LOST.cliExitCode;
     const grantedLease = grant.lease;
     const beginRenewal = (ttlMs: number, ttlDeadline: number): void => {
@@ -482,6 +487,8 @@ async function runLease(
       };
     }
     beginRenewal(grant.lease.ttlMs, grant.lease.ttlDeadline);
+    // why: not awaited here: the hint is read once the drop handler is armed and must not hold up a Ctrl-C or a lost lease; the `finally` waits for it, bounded by the hint's own timeout.
+    slimHint = writeSlimHint();
     await Promise.race([termination.settled, leaseLostSignal, connectionLostSignal]);
     if (leaseLost) return LEASE_LOST_EXIT_CODE;
     if (connectionLost) return ERROR_TABLE.DAEMON_CONNECTION_LOST.cliExitCode;
@@ -496,6 +503,7 @@ async function runLease(
     termination?.dispose();
     unsubscribe();
     await client.close();
+    await slimHint?.catch(() => undefined);
   }
 }
 

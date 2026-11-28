@@ -394,6 +394,28 @@ async function rideOutADropBeforeTheDeadline(): Promise<void> {
   expect(closedConnections(held), "every connection is closed at the end").toBe(true);
 }
 
+async function aDropDuringTheSlimHintsCatalogReadIsRiddenOut(): Promise<void> {
+  const slimGrant = { ...detachedGrant, device: { ...detachedGrant.device, mode: "slim" } };
+  const held = holdRemoteLease(
+    (clock) => ({
+      "catalog.get": () => NO_REPLY,
+      "lease.renew": () => ({ ...detachedGrant.lease, ttlDeadline: clock.now() + 60_000 }),
+      "lease.request": () => slimGrant,
+    }),
+    ["--mode", "slim"],
+  );
+  await vi.waitFor(() =>
+    expect(held.farm.requestTypes()).toEqual(["lease.request", "catalog.get"]),
+  );
+  held.farm.connections[0]?.peer.dropped(1006, "");
+  await vi.waitFor(() => expect(held.stderr()).toContain("lost the connection"));
+  held.clock.advance(1_000);
+  await vi.waitFor(() => expect(held.stderr()).toContain("reconnected"));
+  expect(held.exitCode(), "the held lease is not ended by the drop").toBeUndefined();
+  held.signals.emit("SIGINT");
+  expect(await ends(held)).toBe(0);
+}
+
 async function neverBackBeforeTheDeadline(): Promise<void> {
   const held = holdRemoteLease();
   await vi.waitFor(() => expect(held.farm.requestTypes()).toEqual(["lease.request"]));
@@ -416,6 +438,7 @@ async function neverBackBeforeTheDeadline(): Promise<void> {
 describe("CLI: a held remote lease across a network drop", () => {
   it("a held remote lease rides out a network drop: it reconnects, renews and holds on until its deadline, ends by what the farm answers, and a queued request asks again", async () => {
     await rideOutADropBeforeTheDeadline();
+    await aDropDuringTheSlimHintsCatalogReadIsRiddenOut();
     await neverBackBeforeTheDeadline();
     await aHeldLeaseOnAnHttpFarmReconnects();
     await reconnectAnswersDecideTheEnd();
