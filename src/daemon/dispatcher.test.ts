@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type CatalogReader } from "../core/index.js";
+import { type CatalogReader, Nuke } from "../core/index.js";
 import {
   OPERATIONS,
   statusDeviceSchema,
@@ -768,6 +768,21 @@ describe("Dispatcher: nuke.run", () => {
 
     expect(result.releasedLeaseIds).toHaveLength(1);
     expect(registry.snapshot.leases).toHaveLength(0);
+  });
+
+  it.each([
+    ["ios", { deleteDevices: true, platform: "ios" }],
+    ["android", { deleteDevices: false, platform: "android" }],
+    ["none given", { deleteDevices: false }],
+  ] as const)("passes the request's platform to Nuke.run: %s", async (_name, expected) => {
+    const { dispatcher } = await buildDispatcher({ includeNuke: true });
+    const run = vi.spyOn(Nuke.prototype, "run");
+    try {
+      await dispatcher.dispatch("nuke.run", { ...expected }, session({ role: "admin" }));
+      expect(run).toHaveBeenCalledWith(expected);
+    } finally {
+      run.mockRestore();
+    }
   });
 
   it("throws NukeUnavailableError when the dispatcher was built with no Nuke wired -- an admin cannot bypass this", async () => {
