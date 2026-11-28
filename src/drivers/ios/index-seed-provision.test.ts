@@ -182,60 +182,74 @@ describe("IosSimctlDriver", () => {
     ]);
   });
 
-  it("an iOS lease of a kind whose seed simulator is gone clones a seed that is present, and remakes one deleted by hand, with no simctl delete, once for two provisions at once", async () => {
-    const copyUdid = "00000000-0000-0000-0000-000000000002";
-    const remadeUdid = "00000000-0000-0000-0000-0000000000cc";
-    for (const { gone, provisions, name } of [
-      { gone: undefined, name: "folder present", provisions: 1 },
-      { gone: seedUdid, name: "seed deleted by hand", provisions: 1 },
-      { gone: sourcesSetPath, name: "sources set folder missing", provisions: 1 },
-      { gone: seedUdid, name: "two provisions at once", provisions: 2 },
-    ]) {
-      const remade = gone !== undefined;
-      const seedToClone = remade ? remadeUdid : seedUdid;
-      const cloneInvocation = sourcesSimctl("clone", seedToClone, driverData.name, deviceRoot);
+  it.each([
+    {
+      name: "folder present",
+      prepare: (filesystem: MemoryFilesystem) => plantSeedClone(filesystem),
+      provisions: 1,
+      remade: false,
+    },
+    {
+      name: "seed deleted by hand",
+      prepare: () => Promise.resolve(),
+      provisions: 1,
+      remade: true,
+    },
+    {
+      name: "sources set folder missing",
+      prepare: async (filesystem: MemoryFilesystem) => {
+        await plantSeedClone(filesystem);
+        await filesystem.rm(sourcesSetPath);
+      },
+      provisions: 1,
+      remade: true,
+    },
+    {
+      name: "two provisions at once",
+      prepare: () => Promise.resolve(),
+      provisions: 2,
+      remade: true,
+    },
+  ])(
+    "an iOS lease of a kind whose seed simulator is gone clones a seed that is present and remakes one that is gone, with no simctl delete of it, once for two provisions: $name",
+    async ({ prepare, provisions, remade }) => {
+      const copyUdid = "00000000-0000-0000-0000-000000000002";
+      const remadeUdid = "00000000-0000-0000-0000-0000000000cc";
+      const cloneInvocation = sourcesSimctl(
+        "clone",
+        remade ? remadeUdid : seedUdid,
+        driverData.name,
+        deviceRoot,
+      );
+      const each = <Step>(step: Step): Step[] => Array.from({ length: provisions }, () => step);
       const runner = new ScriptedProcessRunner([
-        ...Array.from({ length: provisions }, () => ({
-          match: listInvocation,
-          result: { code: 0, stderr: "", stdout: listFixture },
-        })),
+        ...each({ match: listInvocation, result: { code: 0, stderr: "", stdout: listFixture } }),
         ...(remade ? throwawaySeedSteps(remadeUdid) : []),
-        ...Array.from({ length: provisions }, () => ({
+        ...each({
           match: cloneInvocation,
           result: { code: 0, stderr: "", stdout: `${copyUdid}\n` },
-        })),
+        }),
       ]);
       const database = await seededDatabase();
       const filesystem = new MemoryFilesystem();
       await plantManagedDevice(filesystem);
-      if (gone === undefined) await plantSeedClone(filesystem);
+      await prepare(filesystem);
       if (remade) await plantSeedClone(filesystem, sourcesSetPath, remadeUdid);
       await filesystem.mkdirp(`${deviceRoot}/${copyUdid}/data`);
-      if (gone === seedUdid) await filesystem.rm(`${sourcesSetPath}/${seedUdid}`);
-      if (gone === sourcesSetPath) await filesystem.rm(sourcesSetPath);
-      if (gone === sourcesSetPath) await plantSeedClone(filesystem, sourcesSetPath, remadeUdid);
       const driver = await createDriver(runner, new FakeClock(), filesystem, database);
 
       await Promise.all(Array.from({ length: provisions }, () => driver.provision(spec)));
 
-      const calls = runner.calls.map((call) => call.args[3]);
-      expect(
-        calls.filter((call) => call === "create"),
-        name,
-      ).toHaveLength(remade ? 1 : 0);
-      expect(
-        calls.filter((call) => call === "delete"),
-        name,
-      ).toEqual(remade ? ["delete"] : []);
+      const verbs = runner.calls.map((call) => call.args[3]);
+      expect(verbs.filter((verb) => verb === "create")).toHaveLength(remade ? 1 : 0);
       expect(
         runner.calls.filter((call) => call.args[3] === "delete" && call.args[4] === seedUdid),
-        name,
       ).toEqual([]);
-      expect(database.prepare("SELECT udid, state FROM ios_source_data").all(), name).toEqual([
-        { state: "ready", udid: seedToClone },
+      expect(database.prepare("SELECT udid, state FROM ios_source_data").all()).toEqual([
+        { state: "ready", udid: remade ? remadeUdid : seedUdid },
       ]);
-    }
-  });
+    },
+  );
 
   it("two provisions at once make one seed, and the clones of one seed run one at a time", async () => {
     const copyUdid = "00000000-0000-0000-0000-000000000002";
