@@ -200,6 +200,53 @@ describe("Nuke", () => {
     },
   );
 
+  it.each(["ios", "android"] as const)(
+    "a %s nuke forgets only that platform's learned kinds, a baseline kind included",
+    async (platform) => {
+      const other = platform === "ios" ? "android" : "ios";
+      const clock = new FakeClock(1_000);
+      const eventBus = new EventBus(clock);
+      const registry = await loadTestRegistry({ clock, eventBus, idGenerator: sequence() });
+      const state = testStateOf(registry);
+      const drivers = [
+        new FakeDriver({ clock, platform: "ios" }),
+        new FakeDriver({ clock, platform: "android" }),
+      ];
+      for (const kindPlatform of ["ios", "android"]) {
+        for (const baseline of ["", `${kindPlatform}-checkout`]) {
+          state.database
+            .prepare(
+              "INSERT INTO warm_kinds (platform, model, os_version, mode, image_tag, baseline, last_leased_at) VALUES (?, 'Phone', '1', 'full', '', ?, 1)",
+            )
+            .run(kindPlatform, baseline);
+        }
+      }
+      const engine = createTestEngine({
+        ...testComponentWiring({ clock, drivers, eventBus, registry }),
+        clock,
+        config: config(),
+        drivers,
+        eventBus,
+        idGenerator: sequence(),
+        registry,
+        state,
+        systemStats: new FakeSystemStats({ cpuCount: 8, totalRamBytes: 32 * 1024 ** 3 }),
+      });
+
+      await new Nuke({ executor: engine, registry }).run({ deleteDevices: false, platform });
+
+      expect(
+        state.database
+          .prepare("SELECT platform, baseline FROM warm_kinds ORDER BY baseline")
+          .all()
+          .map((row) => [row.platform, row.baseline]),
+      ).toEqual([
+        [other, ""],
+        [other, `${other}-checkout`],
+      ]);
+    },
+  );
+
   it("destroys every registry device and never targets a foreign device", async () => {
     const clock = new FakeClock(1_000);
     const eventBus = new EventBus(clock);
