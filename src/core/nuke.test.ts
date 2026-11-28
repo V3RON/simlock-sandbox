@@ -60,6 +60,39 @@ describe("Nuke", () => {
         { model: "Phone", osVersion: "1", platform },
         { ownerId: "own-agent", requesterId: "own-agent" },
       );
+      const phone = await registry.enrollPhysical({
+        apps: [],
+        class: "phone",
+        driverDeviceId: "PHONE",
+        model: "Handset",
+        osVersion: "1",
+        platform,
+      });
+      drivers[platform].setPhysicalPresence("PHONE", true);
+      const physical = await engine.request(
+        { model: "Handset", physical: true, platform },
+        { ownerId: "phone-agent", requesterId: "phone-agent" },
+      );
+      await registry.enrollPhysical({
+        apps: [],
+        class: "phone",
+        driverDeviceId: "AWAY",
+        model: "Away",
+        osVersion: "1",
+        platform: other,
+      });
+      drivers[other].setPhysicalPresence("AWAY", true);
+      const away = await engine.request(
+        { model: "Away", physical: true, platform: other },
+        { ownerId: "away-agent", requesterId: "away-agent" },
+      );
+      const waiting = engine
+        .request(
+          { model: "Away", physical: true, platform: other },
+          { ownerId: "waiting-agent", requesterId: "waiting-agent" },
+        )
+        .catch((error: unknown) => error);
+      await flush();
       const foreign = await engine.request(
         { model: "Phone", osVersion: "1", platform: other },
         { ownerId: "other-agent", requesterId: "other-agent" },
@@ -70,9 +103,15 @@ describe("Nuke", () => {
         platform,
       });
 
-      expect(report.releasedLeaseIds).toEqual([own.lease.id]);
+      expect(await waiting).toMatchObject({ name: "NukeCancelledError" });
+      expect(report.releasedLeaseIds.toSorted()).toEqual(
+        [own.lease.id, physical.lease.id].toSorted(),
+      );
+      expect(registry.snapshot.devices.find((d) => d.id === phone.id)?.state).toBe("ready");
       expect(report.deletedDevices).toEqual([own.device.id]);
-      expect(registry.snapshot.leases.map((lease) => lease.id)).toEqual([foreign.lease.id]);
+      expect(registry.snapshot.leases.map((lease) => lease.id).toSorted()).toEqual(
+        [foreign.lease.id, away.lease.id].toSorted(),
+      );
       const stateOf = (id: string) => registry.snapshot.devices.find((d) => d.id === id)?.state;
       expect(stateOf(foreign.device.id)).toBe("leased");
       expect(stateOf(idle.id)).toBe("ready");
