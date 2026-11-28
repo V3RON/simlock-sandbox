@@ -65,6 +65,18 @@ describe("simlock lease: a slim iOS lease says which categories are off", () => 
       named: ALL_CATEGORIES.filter((name) => name !== "siri"),
     },
     {
+      name: "slim keeping 15 of 16: the 1 left",
+      grant: grantOf({ mode: "slim", except: ALL_CATEGORIES.slice(1) }),
+      catalog: answers(iosEntry(ALL_CATEGORIES)),
+      named: ALL_CATEGORIES.slice(0, 1),
+    },
+    {
+      name: "slim keeping 11 of 16: the 5 left",
+      grant: grantOf({ mode: "slim", except: ALL_CATEGORIES.slice(5) }),
+      catalog: answers(iosEntry(ALL_CATEGORIES)),
+      named: ALL_CATEGORIES.slice(0, 5),
+    },
+    {
       name: "slim keeping every category the worker turns off: no line",
       grant: grantOf({ mode: "slim", except: ["store", "siri", "other"] }),
       catalog: answers(iosEntry(["store", "siri", "other"])),
@@ -118,7 +130,7 @@ describe("simlock lease: a slim iOS lease says which categories are off", () => 
       name: "catalog read unanswered past 2 s: no line, the command goes on",
       grant: grantOf({ mode: "slim" }),
       catalog: () => new Promise<never>(() => undefined),
-      advanceMs: 2_000,
+      hung: true,
     },
     {
       name: "--export-env: export lines on stdout, the notice on stderr",
@@ -134,14 +146,14 @@ describe("simlock lease: a slim iOS lease says which categories are off", () => 
       catalog,
       named,
       reads = 1,
-      advanceMs = 0,
+      hung = false,
       extraArgs = [],
     }: {
       grant: LeaseGrant;
       catalog: Catalog;
       named?: string[];
       reads?: number;
-      advanceMs?: number;
+      hung?: boolean;
       extraArgs?: string[];
     }) => {
       const clock = new FakeClock(0);
@@ -165,10 +177,14 @@ describe("simlock lease: a slim iOS lease says which categories are off", () => 
         settled = true;
         return code;
       });
-      for (let tick = 0; tick < 50 && !settled; tick += 1) {
+      if (hung) {
         await settle();
-        clock.advance(advanceMs);
+        clock.advance(1_999);
+        await settle();
+        expect(settled, "the command waits out the whole 2 s").toBe(false);
+        clock.advance(1);
       }
+      for (let tick = 0; tick < 50 && !settled; tick += 1) await settle();
       expect(settled, "the command had not finished").toBe(true);
       expect(await exitCode).toBe(0);
       const notices = output.stderr

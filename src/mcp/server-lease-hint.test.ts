@@ -61,6 +61,18 @@ describe("lease_simulator: a slim iOS lease says which categories are off", () =
       named: ALL_CATEGORIES.filter((name) => name !== "store"),
     },
     {
+      name: "slim keeping 15 of 16: hint names the 1 left",
+      grant: slim(ALL_CATEGORIES.slice(1)),
+      input: { platform: "ios", mode: "slim", except: ALL_CATEGORIES.slice(1) },
+      named: ALL_CATEGORIES.slice(0, 1),
+    },
+    {
+      name: "slim keeping 11 of 16: hint names the 5 left",
+      grant: slim(ALL_CATEGORIES.slice(5)),
+      input: { platform: "ios", mode: "slim", except: ALL_CATEGORIES.slice(5) },
+      named: ALL_CATEGORIES.slice(0, 5),
+    },
+    {
       name: "full: no hint, no catalog read",
       grant: sampleGrant(),
       input: { platform: "ios", mode: "full" },
@@ -122,10 +134,15 @@ describe("lease_simulator: a slim iOS lease says which categories are off", () =
         settled = true;
         return result;
       });
-      for (let tick = 0; tick < 50 && !settled; tick += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        if (hung) clock.advance(2_000);
+      const idle = () => new Promise((resolve) => setTimeout(resolve, 0));
+      if (hung) {
+        await idle();
+        clock.advance(1_999);
+        await idle();
+        expect(settled, "the call waits out the whole 2 s").toBe(false);
+        clock.advance(1);
       }
+      for (let tick = 0; tick < 50 && !settled; tick += 1) await idle();
       expect(settled, "the call had not answered").toBe(true);
       const result = await pending;
       expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
