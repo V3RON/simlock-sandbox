@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DriverCrashError } from "../../core/index.js";
 import { MemoryFilesystem, ScriptedProcessRunner, FakeClock } from "../../ports/index.js";
 import { memorySourceDatabase, plantSource } from "./testing.js";
-import { deviceRoot, driverData, plantManagedDevice } from "./test-slim.js";
+import { deviceRoot, driverData, plantManagedDevice, sourcesSetPath } from "./test-slim.js";
 import {
   createDriver,
   listFixture,
@@ -95,6 +95,9 @@ describe("IosSimctlDriver seed lease count", () => {
       await plantSeedClone(filesystem);
       await filesystem.mkdirp(`${deviceRoot}/${copyUdid}/data`);
       const sources = await database();
+      for (const row of sources.prepare("SELECT udid FROM ios_source_data").all()) {
+        await plantSeedClone(filesystem, sourcesSetPath, String(row["udid"]));
+      }
       const driver = await createDriver(runner, new FakeClock(), filesystem, sources);
 
       if (!("leased" in rest)) {
