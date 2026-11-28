@@ -197,7 +197,14 @@ function assessLeading(
 ): Rejection | undefined {
   if (takersOf(request, views).length === 0) return noWorker();
   if (views.some(isUnread)) return undefined;
+  return assessKnown(request, views);
+}
 
+// why: rows 2 to 4, read off the known workers only.
+function assessKnown(
+  request: RoutableRequest,
+  views: readonly WorkerView[],
+): Rejection | undefined {
   const known = views.filter(isKnown);
   const platform = request.platform;
   if (!known.some((worker) => hasPlatform(worker, request))) {
