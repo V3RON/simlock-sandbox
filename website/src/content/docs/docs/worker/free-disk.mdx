@@ -166,6 +166,12 @@ Nuke Simlock-managed devices? [y/N] y
 
 **Check:** `simlock status` lists no leases and no Simlock devices.
 
+To reset one platform and leave the other alone, add `--platform ios` or `--platform android`. Only that platform's leases end and only its devices, seeds, baselines and learned kinds go; waiting requests of both platforms are still cancelled.
+
+```sh
+simlock nuke --delete-devices --platform ios
+```
+
 In a script, pass `--yes`. Without a terminal and without `--yes`, the command stops with `nuke requires confirmation or --yes`.
 
 ## When it fails

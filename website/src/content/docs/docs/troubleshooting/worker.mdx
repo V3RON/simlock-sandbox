@@ -267,6 +267,14 @@ sudo rm /Library/LaunchDaemons/local.fseventsd-restart.plist
 
 **Fix.** Run `simlock doctor --purge-orphans`. Or delete the UDID in the line by hand. See [Orphaned devices](#orphaned-devices).
 
+## A seed or baseline simulator was deleted by hand
+
+**Symptom.** `simlock doctor` lists a source with a `staleReason` of `its simulator <udid> is gone from <path>`.
+
+**Cause.** Someone deleted the simulator in the sources set outside Simlock, so its record points at nothing.
+
+**Fix.** Nothing for a seed: the next lease of that kind makes a new seed and drops the record, with no `simctl` call. A baseline shows as stale; save it again from a new lease. To clear every record of one platform, run `simlock nuke --delete-devices --platform ios`.
+
 ## Clipboards cross between simulators
 
 **Symptom.** `simlock doctor` prints `Warning [ios] simulator-app-clipboard-sync`, or a copied value shows up in another lease's simulator.
