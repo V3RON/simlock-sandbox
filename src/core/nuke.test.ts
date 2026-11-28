@@ -8,6 +8,44 @@ import { Nuke } from "./nuke.js";
 import { createTestEngine, type TestEngineConfig } from "../leasing/testing.js";
 
 describe("Nuke", () => {
+  it("a platform nuke ends only that platform's leases and leaves the other platform's lease and device", async () => {
+    const clock = new FakeClock(1_000);
+    const eventBus = new EventBus(clock);
+    const registry = await loadTestRegistry({ clock, eventBus, idGenerator: sequence() });
+    const ios = new FakeDriver({ availableOsVersions: ["1"], clock, platform: "ios" });
+    const android = new FakeDriver({ availableOsVersions: ["1"], clock, platform: "android" });
+    const engine = createTestEngine({
+      ...testComponentWiring({ clock, drivers: [ios, android], eventBus, registry }),
+      clock,
+      config: config(),
+      drivers: [ios, android],
+      eventBus,
+      idGenerator: sequence(),
+      registry,
+      state: testStateOf(registry),
+      systemStats: new FakeSystemStats({ cpuCount: 8, totalRamBytes: 32 * 1024 ** 3 }),
+    });
+    const iosLease = await engine.request(
+      { model: "Phone", osVersion: "1", platform: "ios" },
+      { ownerId: "ios-agent", requesterId: "ios-agent" },
+    );
+    const androidLease = await engine.request(
+      { model: "Phone", osVersion: "1", platform: "android" },
+      { ownerId: "android-agent", requesterId: "android-agent" },
+    );
+
+    const report = await new Nuke({ executor: engine, registry }).run({
+      deleteDevices: false,
+      platform: "ios",
+    });
+
+    expect(report.releasedLeaseIds).toEqual([iosLease.lease.id]);
+    expect(registry.snapshot.leases.map((lease) => lease.id)).toEqual([androidLease.lease.id]);
+    expect(registry.snapshot.devices.find((d) => d.id === androidLease.device.id)?.state).toBe(
+      "leased",
+    );
+  });
+
   it("destroys every registry device and never targets a foreign device", async () => {
     const clock = new FakeClock(1_000);
     const eventBus = new EventBus(clock);
