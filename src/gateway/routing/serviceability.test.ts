@@ -221,6 +221,42 @@ describe("assess", () => {
     });
   });
 
+  it("keeps a catalog-less connected worker in the set a baseline's holders are checked over, so the requires, except and capacity rows still wait for it", () => {
+    const unread: WorkerView = {
+      connection: "connected",
+      drained: false,
+      id: "wrk_a",
+      lastSeenAt: 1,
+    };
+    const iphone16 = { models: ["iPhone 16"], platform: "ios" as const, runtimes: ["26.0"] };
+    const holding = (id: string, overrides: Partial<WorkerView> = {}) =>
+      view(id, iphone16, {
+        baselines: [
+          {
+            mode: "full" as const,
+            model: "iPhone 16",
+            name: "warm",
+            osVersion: "26.0",
+            platform: "ios" as const,
+            savedAt: "2026-11-02T13:10:00Z",
+            version: 1,
+          },
+        ],
+        ...overrides,
+      });
+    const request = { ...REQUEST, baseline: "warm", model: "iPhone 16" };
+
+    expect(assess({ ...request, requires: ["biometrics"] }, [unread, holding("wrk_b")])).toEqual({
+      kind: "route-or-wait",
+    });
+    expect(assess({ ...request, except: ["Caches"] }, [unread, holding("wrk_b")])).toEqual({
+      kind: "route-or-wait",
+    });
+    expect(
+      assess(request, [unread, holding("wrk_b", { drained: true }), view("wrk_c", iphone16)]),
+    ).toEqual({ kind: "route-or-wait" });
+  });
+
   it.each([
     ["drained", { drained: true }],
     ["not connected", { connection: "disconnected" as const }],

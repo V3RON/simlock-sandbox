@@ -55,7 +55,11 @@ export type Assessment = { readonly kind: "route-or-wait" } | Rejection;
 export function assess(request: RoutableRequest, views: readonly WorkerView[]): Assessment {
   if (request.baseline === undefined) return assessFleet(request, views);
   const holders = baselineHolders(request, views);
-  if (holders.kind === "holders") return assessFleet(request, holders.views);
+  if (holders.kind === "holders") {
+    // why: #99: an unread worker takes no requests yet, so with only it left to take this one the first row would reject while it may hold the baseline.
+    const waiting = holders.views.some(isUnread) && takersOf(request, holders.views).length === 0;
+    return waiting ? { kind: "route-or-wait" } : assessFleet(request, holders.views);
+  }
   // why: #99: a connected worker whose catalog is not read yet may hold the baseline, so none known holding it waits, as the table's rows do.
   return views.some(isUnread) ? { kind: "route-or-wait" } : holders;
 }
@@ -107,7 +111,8 @@ function baselineHolders(request: RoutableRequest, views: readonly WorkerView[])
       reason: "unresolvable-spec",
     };
   }
-  return { kind: "holders", views: fresh };
+  // why: #99: a worker whose catalog is not read yet may hold the baseline too, so the rows after this one still wait for it.
+  return { kind: "holders", views: [...fresh, ...views.filter(isUnread)] };
 }
 
 function assessFleet(request: RoutableRequest, views: readonly WorkerView[]): Assessment {

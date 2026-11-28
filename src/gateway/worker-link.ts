@@ -54,13 +54,14 @@ export const WORKER_CALL_TIMEOUT_MS = 10_000;
  * per-device shell-out plus capacity shutdowns, routinely tens of seconds) `list.get`,
  * `catalog.get`, `config.get` and `events.subscribe` can all be genuinely, harmlessly slow while
  * the transport itself is fine. `#rebuildView` awaits `status.get` on its own, ahead of the rest
- * of the refresh, and resets `#consecutiveRefreshTimeouts` to zero the instant it answers -- so a
+ * of the refresh, and resets `#consecutiveRefreshTimeouts` to zero the instant it answers (once a catalog is known, #99) -- so a
  * worker that is merely busy converging never counts against this limit at all, no matter how
  * long its startup gate stays shut. Only `status.get` itself failing to answer counts.
  *
- * Until the link has read the worker's catalog once (#99), the rule is stricter: any failed
- * refresh counts, and an answering `status.get` resets nothing, so a worker whose first catalog
- * read keeps hanging or failing is closed after this many refreshes rather than left unread.
+ * For a worker with no catalog yet, neither on this link nor kept in its view from an earlier
+ * session (#99), the rule is stricter: any failed refresh counts, and an answering `status.get`
+ * resets nothing until the first catalog read, so a worker whose first catalog read keeps
+ * hanging or failing is closed after this many refreshes rather than left unread.
  *
  * One is not enough -- D3's single hung `status.get` recovering on its very next attempt is a
  * real, common case (a worker briefly slow, not a half-open socket) and must not tear the link
@@ -136,7 +137,7 @@ export class WorkerLink {
    * (inside `#rebuildView`) rather than only once a whole refresh completes -- see
    * `MAX_CONSECUTIVE_REFRESH_TIMEOUTS`'s comment for why liveness is judged on that one call. */
   #consecutiveRefreshTimeouts = 0;
-  // why: #99: until this link has read the worker's catalog once, a worker that answers `status.get` but never gives a catalog is no proof of life, so every failed refresh counts and `status.get` does not reset the count.
+  // why: #99: set once this link has read the worker's catalog; see `#hasCatalog`.
   #catalogRead = false;
   // why: an incompatible worker is asked only the frozen `daemon.update` (ADR 0005 §31, ADR 0042 §1), so its refresh is that query.
   #incompatible = false;
@@ -348,7 +349,7 @@ export class WorkerLink {
     // reporting a machine nothing can reach. `close()` is fire-and-forget here on purpose: it
     // flips `#closed` synchronously before its own first `await`, which is what the `finally`
     // block below needs to skip queuing another refresh behind a link that is on its way out.
-    if (error instanceof WorkerCallTimeoutError || !this.#catalogRead) {
+    if (error instanceof WorkerCallTimeoutError || !this.#hasCatalog()) {
       this.#consecutiveRefreshTimeouts += 1;
       if (this.#consecutiveRefreshTimeouts >= MAX_CONSECUTIVE_REFRESH_TIMEOUTS) {
         this.#logger.warn("Worker stopped answering; closing its uplink", {
@@ -374,12 +375,17 @@ export class WorkerLink {
     }
   }
 
+  // why: #99: a worker that answers `status.get` but never gives a first catalog is no proof of life; a reconnecting worker whose view keeps its earlier catalog is not that case.
+  #hasCatalog(): boolean {
+    return this.#catalogRead || this.options.registry.view(this.workerId)?.catalog !== undefined;
+  }
+
   /** why: The round trips one refresh makes, and what they become in the view. Split out of
    * `refresh` so that method is only the coalescing rule and this one is only the reads.
    * Bounded as one unit per call (D3): a worker that never answers one of these calls must not
    * latch `#refreshing` forever and freeze the view mid-flight while it still reports
    * `connected`. `status.get` is awaited on its own, ahead of the rest, and its arrival resets
-   * `#consecutiveRefreshTimeouts` immediately (C-1): it is the one call `runDispatch` never
+   * `#consecutiveRefreshTimeouts` immediately once a catalog is known (C-1, #99): it is the one call `runDispatch` never
    * parks behind the worker's startup-readiness gate, so it answering is proof the transport is
    * alive even while the other three are genuinely, harmlessly queued behind a slow `converge`
    * -- application latency, not transport death, and P1's counter must not confuse the two. */
@@ -387,7 +393,7 @@ export class WorkerLink {
     const status = await this.#withTimeout(client.getStatus(), "status.get");
     // why: taken the moment status answers, so a slow read beside it cannot make the load look fresher.
     const receivedAt = this.options.clock.now();
-    if (this.#catalogRead) this.#consecutiveRefreshTimeouts = 0;
+    if (this.#hasCatalog()) this.#consecutiveRefreshTimeouts = 0;
     // why: a starting worker answers `status.get` with its health, host and load only, and the rest
     // is unchecked, so its view is built from those facts; the next refresh reads it in full.
     if (status.daemon.health === "starting") {

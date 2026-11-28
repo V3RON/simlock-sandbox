@@ -24,7 +24,7 @@ Serviceability (`assess`):
 - A request naming a baseline is checked first; the rest of the table then runs over the
   fitting, fresh holders only, with the request narrowed by `withBaseline`.
 - A request whose mode is named, or a baseline's, is rejected `MODE_UNAVAILABLE` when no known worker with the platform serves it (`servesMode`, after the `NO_DRIVER` row); `can-serve` passes a worker that does not serve it over as `mode-unavailable`. A mode-less or physical request is never affected.
-- A connected, undrained worker whose catalog is not read yet makes rows 2 to 5, the `except` and `requires` checks and a baseline check wait instead of reject; row 1 still applies. Two failed refreshes before its first catalog read close its link.
+- A connected, undrained worker whose catalog is not read yet makes rows 2 to 5, the `except` and `requires` checks and a baseline check wait instead of reject; row 1 still applies, except that a baseline request waits when only that worker is left to take it. Two failed refreshes of a worker with no catalog, read or kept from an earlier session, close its link.
 - A known worker is one that is not `incompatible`. What no known worker could serve is rejected
   with its own code; what a known worker could serve but none taking requests can is `NO_CAPACITY`.
   An updating worker counts as taking requests here, so a request only it can serve waits.

@@ -139,8 +139,10 @@ session, so "not read yet" and "read and empty" can be told apart.
 While such a worker is connected and not drained (as every worker is after a
 gateway restart), a request waits: rows 2 to 5, and the `except`, `requires`
 and baseline checks, do not reject, because the unread catalog may list or
-offer what no other worker does. Row 1 is unchanged. Until the worker's
-catalog has been read once, every failed refresh (a timeout or an error)
+offer what no other worker does. Row 1 is unchanged, except that a request
+naming a baseline waits when only such a worker is left to take it. While the
+worker has no catalog, neither read on this link nor kept in its view from an
+earlier session, every failed refresh (a timeout or an error)
 counts toward closing the link, and an answering `status.get` does not reset
 the count. Two such failures close the link, which ends the window: the view
 goes disconnected and a waiting request is judged without it. After a first
