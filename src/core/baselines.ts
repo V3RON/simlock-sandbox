@@ -393,15 +393,22 @@ export class BaselineService {
   }
 
   /**
-   * why: nuke's removal of every baseline: the rows go first, then the sources, so a source that
+   * why: nuke's removal of every baseline, or of one platform's: the rows go first, then the sources, so a source that
    * will not delete is an orphan `doctor` lists and not a baseline that points at nothing. Every
    * source is tried; the names whose rows went are answered with the first failure, if any.
    */
-  async removeAll(): Promise<{ readonly failure?: unknown; readonly names: readonly string[] }> {
-    const rows = this.options.state.database
-      .prepare("SELECT name, version, platform, source_id FROM baselines ORDER BY name, version")
-      .all();
-    this.options.state.database.prepare("DELETE FROM baselines").run();
+  async removeAll(
+    platform?: Platform,
+  ): Promise<{ readonly failure?: unknown; readonly names: readonly string[] }> {
+    const { database } = this.options.state;
+    const scope = platform === undefined ? "" : " WHERE platform = ?";
+    const params = platform === undefined ? [] : [platform];
+    const rows = database
+      .prepare(
+        `SELECT name, version, platform, source_id FROM baselines${scope} ORDER BY name, version`,
+      )
+      .all(...params);
+    database.prepare(`DELETE FROM baselines${scope}`).run(...params);
     let failure: unknown;
     for (const row of rows) {
       this.options.eventBus.emit(
