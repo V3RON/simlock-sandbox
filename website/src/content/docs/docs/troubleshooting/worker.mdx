@@ -269,7 +269,7 @@ sudo rm /Library/LaunchDaemons/local.fseventsd-restart.plist
 
 ## A seed or baseline simulator was deleted by hand
 
-**Symptom.** `simlock doctor` lists a source with a `staleReason` of `its simulator <udid> is gone from <path>`.
+**Symptom.** `simlock doctor` lists a source with a `staleReason` of `its simulator is gone; the next lease of its kind makes it again` for a seed, or `its simulator is gone; save it again` for a baseline.
 
 **Cause.** Someone deleted the simulator in the sources set outside Simlock, so its record points at nothing.
 
