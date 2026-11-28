@@ -343,6 +343,7 @@ describe("IosSimctlDriver settleSeed", () => {
     });
     const filesystem = new MemoryFilesystem();
     await plantManagedDevice(filesystem);
+    await filesystem.mkdirp(`${sourcesSet}/${seedUdid}`);
     await plantLaunchServices(filesystem, `${deviceRoot}/${copyUdid}`);
     await plantLaunchServices(filesystem, `${sourcesSet}/${settledUdid}`);
     const clock = new FakeClock();

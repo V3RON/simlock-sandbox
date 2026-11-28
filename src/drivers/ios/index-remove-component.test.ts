@@ -8,6 +8,7 @@ import {
   sourcesSetPath,
   simctl,
   driverData,
+  plantManagedDevice,
   waitForCalls,
   flushMicrotasks221,
   settledValue,
@@ -25,6 +26,7 @@ import {
   imagesListed,
   listFixture,
   listInvocation,
+  plantSeedClone,
   scopedRunners,
   scriptedListRunner,
   seedUdid,
@@ -206,12 +208,10 @@ describe("IosSimctlDriver listComponents()", () => {
         defaultSetListed({}),
       ]);
       const clock = new FakeClock();
-      const driver = await createDriver(
-        runner,
-        clock,
-        await assetStore([]),
-        await seededDatabase(),
-      );
+      const filesystem = await assetStore([]);
+      await plantManagedDevice(filesystem);
+      await plantSeedClone(filesystem);
+      const driver = await createDriver(runner, clock, filesystem, await seededDatabase());
       await driver.resolveSpec({ model: "iPhone 16", osVersion: "26.5", platform: "ios" });
       const provision = driver.provision(spec).catch((error: unknown) => error);
       await waitForCalls(runner, 2);

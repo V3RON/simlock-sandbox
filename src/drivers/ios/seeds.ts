@@ -523,9 +523,18 @@ export class Seeds {
 
   async #findOrMakeSeed(resolved: ResolvedIosSpec, specKey: string): Promise<ReadySeed> {
     const seed = this.#sources.findReadySeed(specKey);
+    if (seed !== undefined && !(await this.#simulatorExists(seed.udid))) {
+      // why: safety rule 1: a seed an operator deleted by hand has no simulator to delete, so its row goes with no `simctl` call and the kind gets a new seed.
+      this.#sources.deleteRow(seed.sourceId);
+      return this.#makeSeed(resolved, specKey);
+    }
     if (seed !== undefined && !seedIsStale(seed, resolved)) return seed;
     if (seed !== undefined) await this.#destroySeed(seed);
     return this.#makeSeed(resolved, specKey);
+  }
+
+  async #simulatorExists(udid: string): Promise<boolean> {
+    return this.#filesystem.exists(join(this.#sourcesSet, udid));
   }
 
   async #bootThrowaway(throwaway: string, sourceId: string): Promise<void> {

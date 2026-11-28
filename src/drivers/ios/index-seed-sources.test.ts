@@ -72,7 +72,10 @@ describe("IosSimctlDriver", () => {
     ]);
     const logger = new RecordingLogger();
     const clock = new FakeClock();
-    const driver = await createDriver(runner, clock, undefined, await seededDatabase(), logger);
+    const filesystem = new MemoryFilesystem();
+    await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
+    const driver = await createDriver(runner, clock, filesystem, await seededDatabase(), logger);
     await driver.resolveSpec({ model: "iPhone 16", osVersion: "26.5", platform: "ios" });
 
     const provision = driver.provision(spec).catch((error: unknown) => error);
@@ -103,7 +106,10 @@ describe("IosSimctlDriver", () => {
       { match: sourcesSimctl("delete", seedUdid) },
     ]);
     const clock = new FakeClock();
-    const driver = await createDriver(runner, clock, undefined, await seededDatabase());
+    const filesystem = new MemoryFilesystem();
+    await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
+    const driver = await createDriver(runner, clock, filesystem, await seededDatabase());
     await driver.resolveSpec({ model: "iPhone 16", osVersion: "26.5", platform: "ios" });
     const [listed] = await driver.listSources();
 
@@ -479,6 +485,7 @@ describe("IosSimctlDriver", () => {
       ]);
       const filesystem = new MemoryFilesystem();
       await plantManagedDevice(filesystem);
+      await plantSeedClone(filesystem, sourcesSetPath, planted);
       await plantSeedClone(filesystem);
       const driver = await createDriver(
         runner,

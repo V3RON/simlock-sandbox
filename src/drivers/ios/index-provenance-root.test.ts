@@ -23,6 +23,7 @@ import {
   listDevicesInvocation,
   listFixture,
   listInvocation,
+  plantSeedClone,
   scopedRunners,
   scriptedListRunner,
   seedUdid,
@@ -117,6 +118,9 @@ describe("IosSimctlDriver", () => {
         result: { code: 0, stderr: "", stdout: `${driverData.udid}\n` },
       },
     ]);
+    await plantManagedDevice(filesystem);
+    await filesystem.rm(`${deviceRoot}/${driverData.udid}`);
+    await plantSeedClone(filesystem);
     const driver = await createDriver(runner, new FakeClock(), filesystem, await seededDatabase());
     // why: The device directory exists, its data container does not, and `writeFileAtomic`
     // creates no parents -- the erasable write cannot land.

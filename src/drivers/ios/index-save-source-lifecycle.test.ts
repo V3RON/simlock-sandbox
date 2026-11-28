@@ -32,6 +32,7 @@ import {
   listFixture,
   listInvocation,
   plantLaunchServices,
+  plantSeedClone,
   prepareFull,
   scopedRunners,
   seedUdid,
@@ -226,6 +227,7 @@ describe("IosSimctlDriver", () => {
   ])("a provision $name", async ({ seedHas, failing }) => {
     const filesystem = new FaultyFilesystem();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     if (seedHas) {
       await filesystem.mkdirp(overridesFolder(seedUdid));
       await filesystem.writeFileAtomic(overridesPath(seedUdid), overridesPlist({ "a.b": true }));
@@ -297,6 +299,7 @@ describe("IosSimctlDriver", () => {
     ]);
     const filesystem = new MemoryFilesystem();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     const driver = await createDriver(runner, new FakeClock(), filesystem, await seededDatabase());
     await driver.resolveSpec({
       model: "iPhone 16",
@@ -322,7 +325,10 @@ describe("IosSimctlDriver", () => {
         result: { code: 1, stderr: "Invalid runtime", stdout: "" },
       },
     ]);
-    const driver = await createDriver(runner, new FakeClock(), undefined, await seededDatabase());
+    const filesystem = new MemoryFilesystem();
+    await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
+    const driver = await createDriver(runner, new FakeClock(), filesystem, await seededDatabase());
     await driver.resolveSpec({
       model: "iPhone 16",
       osVersion: "26.5",

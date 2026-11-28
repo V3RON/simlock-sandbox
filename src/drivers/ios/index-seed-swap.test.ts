@@ -10,6 +10,7 @@ import {
   listFixture,
   listInvocation,
   plantLaunchServices,
+  plantSeedClone,
   scopedRunners,
   seedUdid,
   seededDatabase,
@@ -111,6 +112,7 @@ describe("IosSimctlDriver copy swap", () => {
     const filesystem = new TickingWrites(clock);
     const logger = new RecordingLogger();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     for (const file of files) {
       await plantBytes(filesystem, `${deviceRoot}/${copyUdid}/data/${file.name}`, file.before);
     }
@@ -151,6 +153,7 @@ describe("IosSimctlDriver copy swap", () => {
     const filesystem = new MemoryFilesystem();
     const logger = new RecordingLogger();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     const kept = `${deviceRoot}/${copyUdid}/data/kept.plist`;
     await plantBytes(filesystem, kept, Buffer.from(`/Devices/${lineageUdid}/data`));
     const driver = await createDriver(runner, new FakeClock(), filesystem, database, logger);
@@ -218,6 +221,7 @@ describe("IosSimctlDriver copy swap", () => {
       ]);
       const filesystem = attempt.filesystem ?? new MemoryFilesystem();
       await plantManagedDevice(filesystem);
+      await plantSeedClone(filesystem);
       await plantBytes(
         filesystem as MemoryFilesystem,
         file,
@@ -267,6 +271,7 @@ describe("IosSimctlDriver copy swap", () => {
     ]);
     const filesystem = new FailingWrites();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     await plantBytes(
       filesystem,
       `${deviceRoot}/${copyUdid}/data/Library/note.plist`,
@@ -320,6 +325,7 @@ describe("IosSimctlDriver copy swap", () => {
     ]);
     const filesystem = new HeldAfterClone();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     for (const name of ["first", "second"]) {
       await plantBytes(
         filesystem,
@@ -371,6 +377,7 @@ describe("IosSimctlDriver copy swap", () => {
     ]);
     const filesystem = new MemoryFilesystem();
     await plantManagedDevice(filesystem);
+    await plantSeedClone(filesystem);
     await plantLaunchServices(filesystem, `${deviceRoot}/${copyUdid}`);
     const driver = await createDriver(runner, new FakeClock(), filesystem, database);
 
