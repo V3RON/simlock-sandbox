@@ -33,7 +33,7 @@
  */
 import { isSimlockError, SimlockError, type AnySimlockError } from "../contract/index.js";
 import type { Clock, TimerHandle } from "../ports/index.js";
-import type { LeaseGrant, SimlockClient } from "../client/index.js";
+import type { CatalogGetOutput, LeaseGrant, SimlockClient } from "../client/index.js";
 
 const RENEW_DIVISOR = 3;
 
@@ -512,10 +512,20 @@ export const SLIM_HINT_TIMEOUT_MS = 2_000;
 export async function slimCategoriesOff(
   client: Pick<SimlockClient, "getCatalog">,
   device: Pick<LeaseGrant["device"], "mode" | "except">,
-  _clock: Clock,
+  clock: Clock,
 ): Promise<readonly string[]> {
   if (device.mode !== "slim") return [];
-  const catalog = await client.getCatalog({ platform: "ios" });
+  let catalog: CatalogGetOutput;
+  try {
+    catalog = await awaitWithin(
+      clock,
+      SLIM_HINT_TIMEOUT_MS,
+      client.getCatalog({ platform: "ios" }),
+      "the slim hint's catalog read timed out",
+    );
+  } catch {
+    return [];
+  }
   const kept = new Set(device.except ?? []);
   const categories = catalog.platforms.find((entry) => entry.platform === "ios")?.slimCategories;
   return (categories ?? []).filter((name) => !kept.has(name));
