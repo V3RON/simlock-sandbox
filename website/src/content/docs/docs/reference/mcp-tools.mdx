@@ -67,7 +67,7 @@ Leases one simulator, emulator or enrolled phone for this session, and waits for
 | `label` | string | A display name for the lease, 1 to 64 characters, no control characters. On Android and phones it shows on the lease only. |
 | `idempotencyKey` | string, 1 to 200 characters | Sending the same key again joins the request already made. Against a farm the server sets its own key and ignores this one. |
 
-The answer is the grant, the same JSON `simlock lease` prints: `device` (with `driverDeviceId`, the UDID or serial), `environment`, `lease` and `timing`.
+The answer is the grant, the same JSON `simlock lease` prints: `device` (with `driverDeviceId`, the UDID or serial), `environment`, `lease` and `timing`. On a slim iOS lease with categories off, it carries one more field, `hint`: a line such as `slim: widgets, siri, ... other off; pass except: ["<name>"] or mode: "full"`, naming the slim categories off on the device (the worker's, minus `device.except`) and the way to keep them. It is in the structured result and in the text. `hint` is absent on a `full` device, on Android, on a physical device, when `except` keeps every category the worker turns off, and when the catalog read behind it fails or takes over 2 seconds.
 
 While it waits, a client that sent a progress token gets progress notifications: `Queued behind 2 other requests`, `Next in queue`, `Downloading <component> (40%)`, `Waiting for another download before downloading <component>`, `Provisioning device (~45s remaining)`, `Booting device (~20s remaining)`. Cancelling the tool call cancels the waiting request.
 

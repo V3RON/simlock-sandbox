@@ -43,8 +43,14 @@ export const leaseSimulatorInputSchema = leaseRequestFields.omit({
 export const leaseSimulatorCheckedInputSchema =
   leaseSimulatorInputSchema.superRefine(refuseModelWithClass());
 
-/** `lease.request`'s output verbatim -- the device/lease/timing grant. */
-export const leaseSimulatorOutputSchema = OPERATIONS["lease.request"].output;
+/**
+ * why: `lease.request`'s output -- the device/lease/timing grant -- plus `hint`, set on a slim iOS
+ * lease that has categories off: one line naming them and the way to keep them. It is this
+ * tool's own field, so the daemon contract and its protocol version stay as they are.
+ */
+export const leaseSimulatorOutputSchema = OPERATIONS["lease.request"].output.extend({
+  hint: z.string().max(1024).optional(),
+});
 
 export const listDevicesInputSchema = OPERATIONS["catalog.get"].input;
 
