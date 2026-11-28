@@ -134,7 +134,8 @@ export class Seeds {
     const catalog = await this.#simctl.loadCatalog();
     const listed = await Promise.all(
       rows.map(async (row) => {
-        const staleReason = sourceStaleReason(row, catalog) ?? (await this.#goneReason(row.udid));
+        const staleReason =
+          sourceStaleReason(row, catalog) ?? (await this.#goneReason(row.kind, row.udid));
         return {
           id: row.sourceId,
           kind: row.kind,
@@ -150,9 +151,11 @@ export class Seeds {
   }
 
   /** why: a seed or baseline whose simulator an operator deleted by hand has a row and no folder; `doctor` names it, and a baseline goes stale. */
-  async #goneReason(udid: string | undefined): Promise<string | undefined> {
+  async #goneReason(kind: string, udid: string | undefined): Promise<string | undefined> {
     if (udid === undefined || (await this.#simulatorExists(udid))) return undefined;
-    return `its simulator ${udid} is gone from ${this.#sourcesSet}`;
+    return kind === "seed"
+      ? "its simulator is gone; the next lease of its kind makes it again"
+      : "its simulator is gone; save it again";
   }
 
   /** why: a throwaway a `making` row names is the driver's own leftover, deleted through that row (ADR 0001 §6), so it is no leased device and no orphan. */

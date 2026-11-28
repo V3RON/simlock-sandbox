@@ -59,7 +59,8 @@ afterEach(() => {
   }
 });
 
-const goneReason = `its simulator ${seedUdid} is gone from ${sourcesSetPath}`;
+const seedGoneReason = "its simulator is gone; the next lease of its kind makes it again";
+const baselineGoneReason = "its simulator is gone; save it again";
 
 interface Catalog {
   devicetypes: { identifier: string }[];
@@ -582,7 +583,7 @@ describe("IosSimctlDriver", () => {
       edit: () => undefined,
       gone: true,
       persists: true,
-      reason: goneReason,
+      reason: seedGoneReason,
     },
     {
       name: "a baseline's simulator is gone",
@@ -590,7 +591,7 @@ describe("IosSimctlDriver", () => {
       gone: true,
       persists: true,
       planted: { kind: "baseline", lineage: ["AAAAAAAA-1111-2222-3333-BBBBBBBBBBBB"] },
-      reason: goneReason,
+      reason: baselineGoneReason,
     },
     {
       name: "its runtime is gone and its simulator is gone, so the runtime is the reason",
@@ -600,7 +601,7 @@ describe("IosSimctlDriver", () => {
         );
       },
       gone: true,
-      again: goneReason,
+      again: seedGoneReason,
       reason: `runtime ${driverData.runtimeId} is not installed`,
     },
     {
