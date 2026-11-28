@@ -3,6 +3,7 @@ import { loadTestRegistry, testComponentWiring, testStateOf } from "./testing.js
 
 import { EventBus } from "../bus/index.js";
 import { FakeClock, FakeSystemStats } from "../ports/index.js";
+import type { DriverSource } from "./driver.js";
 import { FakeDriver } from "./fake-driver.js";
 import { Nuke } from "./nuke.js";
 import { createTestEngine, type TestEngineConfig } from "../leasing/testing.js";
@@ -118,6 +119,84 @@ describe("Nuke", () => {
       expect(
         drivers[other].calls.filter((call) => ["shutdown", "destroy"].includes(call.operation)),
       ).toEqual([]);
+    },
+  );
+
+  it.each(["ios", "android"] as const)(
+    "a %s nuke with --delete-devices deletes only that platform's seeds and baselines, and without it deletes nothing",
+    async (platform) => {
+      const other = platform === "ios" ? "android" : "ios";
+      const clock = new FakeClock(1_000);
+      const eventBus = new EventBus(clock);
+      const registry = await loadTestRegistry({ clock, eventBus, idGenerator: sequence() });
+      const state = testStateOf(registry);
+      const drivers = {
+        ios: new FakeDriver({ clock, platform: "ios" }),
+        android: new FakeDriver({ clock, platform: "android" }),
+      };
+      const source = (id: string, kind: "seed" | "baseline"): DriverSource => ({
+        id,
+        kind,
+        model: "Phone",
+        osVersion: "1",
+      });
+      for (const name of ["ios", "android"] as const) {
+        drivers[name].setSources([
+          source(`${name}-seed`, "seed"),
+          { ...source(`${name}-orphan`, "seed"), orphan: true },
+          source(`${name}-baseline`, "baseline"),
+        ]);
+        state.database
+          .prepare(
+            "INSERT INTO baselines (name, version, platform, model, os_version, mode, saved_at, source_id) VALUES (?, 1, ?, 'Phone', '1', 'full', 'now', ?)",
+          )
+          .run(`${name}-checkout`, name, `${name}-baseline`);
+      }
+      const engine = createTestEngine({
+        ...testComponentWiring({
+          clock,
+          drivers: [drivers.ios, drivers.android],
+          eventBus,
+          registry,
+        }),
+        clock,
+        config: config(),
+        drivers: [drivers.ios, drivers.android],
+        eventBus,
+        idGenerator: sequence(),
+        registry,
+        state,
+        systemStats: new FakeSystemStats({ cpuCount: 8, totalRamBytes: 32 * 1024 ** 3 }),
+      });
+      const sourceIds = async () => ({
+        ios: (await drivers.ios.listSources()).map((entry) => entry.id),
+        android: (await drivers.android.listSources()).map((entry) => entry.id),
+      });
+      const everything = await sourceIds();
+
+      const plain = await new Nuke({ executor: engine, registry }).run({
+        deleteDevices: false,
+        platform,
+      });
+      expect(plain.removedBaselines).toEqual([]);
+      expect(await sourceIds()).toEqual(everything);
+
+      const report = await new Nuke({ executor: engine, registry }).run({
+        deleteDevices: true,
+        platform,
+      });
+
+      expect(report.removedBaselines).toEqual([`${platform}-checkout`]);
+      expect(await sourceIds()).toEqual({
+        ...everything,
+        [platform]: [`${platform}-orphan`],
+      });
+      expect(
+        state.database
+          .prepare("SELECT name FROM baselines")
+          .all()
+          .map((row) => row.name),
+      ).toEqual([`${other}-checkout`]);
     },
   );
 
