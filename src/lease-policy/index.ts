@@ -33,6 +33,7 @@
  */
 import { isSimlockError, SimlockError, type AnySimlockError } from "../contract/index.js";
 import type { Clock, TimerHandle } from "../ports/index.js";
+import type { LeaseGrant, SimlockClient } from "../client/index.js";
 
 const RENEW_DIVISOR = 3;
 
@@ -497,4 +498,21 @@ export function reconnectWhileWaiting<T>(options: {
       { once: true },
     );
   });
+}
+
+/**
+ * why: How long the slim hint waits for its one catalog read. The hint is a courtesy: a slow
+ * catalog must never slow a lease, so past this the lease answers without it.
+ */
+export const SLIM_HINT_TIMEOUT_MS = 2_000;
+
+/**
+ * why: The category names a slim iOS device has off, for the hint line both frontends print.
+ */
+export async function slimCategoriesOff(
+  _client: Pick<SimlockClient, "getCatalog">,
+  _device: Pick<LeaseGrant["device"], "mode" | "except">,
+  _clock: Clock,
+): Promise<readonly string[]> {
+  return [];
 }
