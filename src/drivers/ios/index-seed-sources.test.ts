@@ -59,6 +59,8 @@ afterEach(() => {
   }
 });
 
+const goneReason = `its simulator ${seedUdid} is gone from ${sourcesSetPath}`;
+
 interface Catalog {
   devicetypes: { identifier: string }[];
   runtimes: { buildversion?: string; identifier: string }[];
@@ -525,6 +527,8 @@ describe("IosSimctlDriver", () => {
     edit: (catalog: Catalog) => void;
     planted?: Partial<PlantedSource>;
     persists?: true;
+    gone?: true;
+    again?: string;
     reason: string | undefined;
   }>([
     { name: "healthy", edit: () => undefined, reason: undefined },
@@ -574,6 +578,32 @@ describe("IosSimctlDriver", () => {
       reason: `runtime ${driverData.runtimeId} changed from build 23F77 to 23F79`,
     },
     {
+      name: "a seed's simulator is gone",
+      edit: () => undefined,
+      gone: true,
+      persists: true,
+      reason: goneReason,
+    },
+    {
+      name: "a baseline's simulator is gone",
+      edit: () => undefined,
+      gone: true,
+      persists: true,
+      planted: { kind: "baseline", lineage: ["AAAAAAAA-1111-2222-3333-BBBBBBBBBBBB"] },
+      reason: goneReason,
+    },
+    {
+      name: "its runtime is gone and its simulator is gone, so the runtime is the reason",
+      edit: (catalog: Catalog) => {
+        catalog.runtimes = catalog.runtimes.filter(
+          (entry) => entry.identifier !== driverData.runtimeId,
+        );
+      },
+      gone: true,
+      again: goneReason,
+      reason: `runtime ${driverData.runtimeId} is not installed`,
+    },
+    {
       name: "its device type is gone",
       edit: (catalog: Catalog) => {
         catalog.devicetypes = catalog.devicetypes.filter(
@@ -584,7 +614,7 @@ describe("IosSimctlDriver", () => {
     },
   ])(
     "lists a ready source with its model, version and size, and its staleReason when $name, which clears once it is back",
-    async ({ edit, persists, planted, reason }) => {
+    async ({ again: reasonAfter, edit, gone, persists, planted, reason }) => {
       const catalogOf = (change: (catalog: Catalog) => void) => {
         const catalog = JSON.parse(listFixture) as Catalog;
         for (const entry of catalog.runtimes) {
@@ -608,7 +638,10 @@ describe("IosSimctlDriver", () => {
         udid: seedUdid,
         ...planted,
       });
-      const driver = await createDriver(runner, new FakeClock(), undefined, database);
+      const filesystem = new MemoryFilesystem();
+      await plantManagedDevice(filesystem);
+      if (gone !== true) await plantSeedClone(filesystem);
+      const driver = await createDriver(runner, new FakeClock(), filesystem, database);
 
       expect(await driver.listSources()).toMatchObject([
         {
@@ -621,7 +654,8 @@ describe("IosSimctlDriver", () => {
       ]);
       // why: a lineage the source never had does not come back with the catalog, so its reason stays.
       const again = (await driver.listSources())[0];
-      if (persists === true) expect(again).toHaveProperty("staleReason", reason);
+      if (reasonAfter !== undefined) expect(again).toHaveProperty("staleReason", reasonAfter);
+      else if (persists === true) expect(again).toHaveProperty("staleReason", reason);
       else expect(again).not.toHaveProperty("staleReason");
       expect(runner.calls.map((call) => call.args[3])).toEqual(["list", "list"]);
     },
