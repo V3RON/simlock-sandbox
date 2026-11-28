@@ -65,6 +65,7 @@ Leases one simulator, emulator or enrolled phone for this session, and waits for
 | `ttlMs` | number | The lease's time to live. Default `lease.defaultTtlMs`; above `lease.maxTtlMs` is `BAD_REQUEST`. |
 | `leaseId` | string | The lease's id, in place of a generated one: 1 to 64 letters, digits, `-` or `_`, starting with a letter or digit. Unique for all time. |
 | `label` | string | A display name for the lease, 1 to 64 characters, no control characters. On Android and phones it shows on the lease only. |
+| `requires` | array of strings | Capability names the worker must all have, such as `bank-network`: an optional module or a tag an operator gave the worker. Up to 8 names, none twice. Against a farm the lease goes only to a worker that has every name; none has them all is `CAPABILITY_MISSING`. |
 | `idempotencyKey` | string, 1 to 200 characters | Sending the same key again joins the request already made. Against a farm the server sets its own key and ignores this one. |
 
 The answer is the grant, the same JSON `simlock lease` prints: `device` (with `driverDeviceId`, the UDID or serial), `environment`, `lease` and `timing`.
