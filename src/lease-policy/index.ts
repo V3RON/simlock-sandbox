@@ -504,7 +504,7 @@ export function reconnectWhileWaiting<T>(options: {
  * why: How long the slim hint waits for its one catalog read. The hint is a courtesy: a slow
  * catalog must never slow a lease, so past this the lease answers without it.
  */
-export const SLIM_HINT_TIMEOUT_MS = 2_000;
+const SLIM_HINT_TIMEOUT_MS = 2_000;
 
 /**
  * why: The category names a slim iOS device has off, for the hint line both frontends print.
