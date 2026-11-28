@@ -99,7 +99,17 @@ describe("Nuke", () => {
         { ownerId: "other-agent", requesterId: "other-agent" },
       );
 
-      const report = await new Nuke({ executor: engine, registry }).run({
+      // why: another path deletes the other platform's idle device while the nuke runs; the report lists only this platform's devices.
+      let idleDuringNuke: string | undefined;
+      const executor = {
+        nuke: async (deleteDevices: boolean, only?: "ios" | "android") => {
+          const result = await engine.nuke(deleteDevices, only);
+          idleDuringNuke = registry.snapshot.devices.find((d) => d.id === idle.id)?.state;
+          await registry.markDeviceMissing(idle.id, "test");
+          return result;
+        },
+      };
+      const report = await new Nuke({ executor, registry }).run({
         deleteDevices: true,
         platform,
       });
@@ -115,7 +125,7 @@ describe("Nuke", () => {
       );
       const stateOf = (id: string) => registry.snapshot.devices.find((d) => d.id === id)?.state;
       expect(stateOf(foreign.device.id)).toBe("leased");
-      expect(stateOf(idle.id)).toBe("ready");
+      expect(idleDuringNuke).toBe("ready");
       expect(
         drivers[other].calls.filter((call) => ["shutdown", "destroy"].includes(call.operation)),
       ).toEqual([]);
