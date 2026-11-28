@@ -829,6 +829,72 @@ describe("CLI: --yes / confirm guards (safety rule 5)", () => {
     expect(released).toBe(true);
   });
 
+  it("nuke --platform sends ios or android with --delete-devices, names the platform in the prompt, refuses anything else before connecting, and sends none when absent", async () => {
+    const nuke = async (argv: readonly string[]) => {
+      const output = outputCapture();
+      const sent: unknown[] = [];
+      const prompts: string[] = [];
+      let connected = false;
+      const code = await runCli(
+        ["nuke", ...argv],
+        output.environmentWith({
+          confirm: async (prompt: string) => {
+            prompts.push(prompt);
+            return true;
+          },
+          connectAdmin: async () => {
+            connected = true;
+            return fakeClient({
+              runNuke: (input) => {
+                sent.push(input);
+                return Promise.resolve({
+                  deletedDevices: [],
+                  releasedLeaseIds: [],
+                  removedBaselines: [],
+                });
+              },
+            });
+          },
+        }),
+      );
+      return { code, connected, output, prompts, sent };
+    };
+
+    const absent = await nuke([]);
+    expect(absent).toMatchObject({
+      code: 0,
+      prompts: ["Nuke Simlock-managed devices? [y/N] "],
+      sent: [{ deleteDevices: false }],
+    });
+    expect(absent.sent[0]).not.toHaveProperty("platform");
+    expect(await nuke(["--platform", "ios"])).toMatchObject({
+      code: 0,
+      prompts: ["Nuke Simlock-managed ios devices? [y/N] "],
+      sent: [{ deleteDevices: false, platform: "ios" }],
+    });
+    expect(await nuke(["--delete-devices", "--platform", "android"])).toMatchObject({
+      code: 0,
+      prompts: ["Nuke Simlock-managed android devices? [y/N] "],
+      sent: [{ deleteDevices: true, platform: "android" }],
+    });
+    for (const [argv, message] of [
+      [["--platform", "windows"], "nuke --platform must be ios or android"],
+      [["--platform", "iOS"], "nuke --platform must be ios or android"],
+      [["--platform"], "Option '--platform <value>' argument missing"],
+    ] as const) {
+      const refused = await nuke(argv);
+      expect(refused).toMatchObject({ code: 2, connected: false, prompts: [] });
+      expect(
+        (JSON.parse(refused.output.stderr) as { error: { message: string } }).error.message,
+      ).toContain(message);
+    }
+    const help = outputCapture();
+    expect(await runCli(["nuke", "--help"], help.environmentWith())).toBe(0);
+    expect(help.stdout).toBe(
+      "Usage: simlock nuke [--delete-devices] [--platform <ios|android>] [--yes]\n",
+    );
+  });
+
   it("nuke without confirmation or --yes refuses before connecting", async () => {
     const output = outputCapture();
     let connected = false;
