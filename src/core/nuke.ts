@@ -25,6 +25,7 @@ export class Nuke {
       .map((device) => device.id);
     const { releasedLeaseIds, removedBaselines } = await this.options.executor.nuke(
       options.deleteDevices,
+      options.platform,
     );
     const deleted = new Set(
       this.options.registry.snapshot.devices
