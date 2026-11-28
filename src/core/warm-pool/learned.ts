@@ -214,10 +214,18 @@ export class LearnedKinds {
     database.prepare(`DELETE FROM warm_kinds WHERE ${where}`).run(...key);
   }
 
-  clear(): void {
+  /** why: nuke starts the pool over, all of it or one platform's kinds. */
+  clear(platform?: Platform): void {
+    const scope = platform === undefined ? "" : " WHERE platform = ?";
+    const params = platform === undefined ? [] : [platform];
     this.#state.transaction(() => {
-      this.#state.database.exec("DELETE FROM warm_kind_leases");
-      this.#state.database.exec("DELETE FROM warm_kinds");
+      const database = this.#state.database;
+      database
+        .prepare(
+          `DELETE FROM warm_kind_leases WHERE kind_id IN (SELECT id FROM warm_kinds${scope})`,
+        )
+        .run(...params);
+      database.prepare(`DELETE FROM warm_kinds${scope}`).run(...params);
     });
   }
 
