@@ -510,9 +510,13 @@ export const SLIM_HINT_TIMEOUT_MS = 2_000;
  * why: The category names a slim iOS device has off, for the hint line both frontends print.
  */
 export async function slimCategoriesOff(
-  _client: Pick<SimlockClient, "getCatalog">,
-  _device: Pick<LeaseGrant["device"], "mode" | "except">,
+  client: Pick<SimlockClient, "getCatalog">,
+  device: Pick<LeaseGrant["device"], "mode" | "except">,
   _clock: Clock,
 ): Promise<readonly string[]> {
-  return [];
+  if (device.mode !== "slim") return [];
+  const catalog = await client.getCatalog({ platform: "ios" });
+  const kept = new Set(device.except ?? []);
+  const categories = catalog.platforms.find((entry) => entry.platform === "ios")?.slimCategories;
+  return (categories ?? []).filter((name) => !kept.has(name));
 }
