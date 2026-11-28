@@ -279,6 +279,8 @@ export class ScriptedWorkerClient {
   leaseMaxTtlMs = 24 * 60 * 60_000;
   readonly calls: string[] = [];
   failWith: unknown;
+  /** why: fails only `catalog.get`, so a test can hold a worker's first catalog read failing while its `status.get` and `list.get` answer. */
+  catalogFailWith: unknown;
   subscribeDespiteFailure = false;
   closed = false;
   readonly hangingCalls = new Set<string>();
@@ -487,6 +489,7 @@ export class ScriptedWorkerClient {
   async getCatalog(): Promise<CatalogOutput> {
     this.calls.push("catalog.get");
     if (this.hangingCalls.has("catalog.get")) return new Promise<never>(() => {});
+    if (this.catalogFailWith !== undefined) throw this.catalogFailWith;
     this.#throwIfFailing();
     return this.catalog;
   }

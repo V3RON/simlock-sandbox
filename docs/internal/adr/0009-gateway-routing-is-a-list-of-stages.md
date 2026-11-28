@@ -138,8 +138,10 @@ session, so "not read yet" and "read and empty" can be told apart.
 
 While such a worker is connected and not drained (as every worker is after a
 gateway restart), a request waits: rows 2 to 5 do not reject, because the
-unread catalog may list what no other worker does. Row 1 is unchanged. The
-link's refresh timeout ends the window.
+unread catalog may list what no other worker does. Row 1 is unchanged. Two
+consecutive refresh timeouts close the link, which ends the window; a first
+catalog read that fails otherwise leaves the worker unread and the request
+waiting, until its own wait limit.
 
 ### 5. Refusals
 

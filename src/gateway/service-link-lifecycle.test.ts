@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { negotiateProtocolVersion, PROTOCOL_VERSION_RANGE } from "../contract/index.js";
 import { promiseState } from "../test-support/promise-state.js";
+import { createRoutingPolicy } from "./routing.js";
 import { REJECTION_COALESCE_WINDOW_MS } from "./service.js";
 import {
   deviceFixture,
@@ -201,6 +202,41 @@ describe("GatewayService", () => {
       expect(harness.service.workers.view("wrk_1")?.connection).toBe("disconnected"),
     );
     expect(eventNames(harness.events)).toContain("worker.disconnected");
+
+    await harness.service.stop();
+  });
+
+  it("keeps a worker's view unread and its link open while its first catalog.get fails with an error that is not a timeout, so a request only it could serve keeps waiting", async () => {
+    const harness = fleet({ refreshIntervalMs: 10_000_000 });
+    await harness.service.start();
+    const broken = new ScriptedWorkerClient();
+    broken.catalogFailWith = new Error("catalog unreadable");
+    await harness.join("wrk_1", broken);
+    const other = new ScriptedWorkerClient();
+    await harness.join("wrk_2", other);
+    await vi.waitFor(() => expect(harness.service.workers.view("wrk_2")?.catalog).toBeDefined());
+
+    for (let attempt = 1; attempt <= MAX_CONSECUTIVE_REFRESH_TIMEOUTS + 2; attempt++) {
+      const before = broken.calls.filter((call) => call === "catalog.get").length;
+      broken.pushEvent({ event: "lease.granted" });
+      await vi.waitFor(() =>
+        expect(broken.calls.filter((call) => call === "catalog.get").length).toBeGreaterThan(
+          before,
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    const view = harness.service.workers.view("wrk_1");
+    expect(view?.connection).toBe("connected");
+    expect(view?.catalog).toBeUndefined();
+    expect(eventNames(harness.events)).not.toContain("worker.disconnected");
+    expect(
+      createRoutingPolicy("warm-then-free").assess(
+        { model: "Unlisted Model", physical: false, platform: "ios" },
+        harness.service.workers.routingViews(),
+      ),
+    ).toEqual({ kind: "route-or-wait" });
 
     await harness.service.stop();
   });

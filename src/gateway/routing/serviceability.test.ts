@@ -211,6 +211,25 @@ describe("assess", () => {
     });
   });
 
+  it.each([
+    ["drained", { drained: true }],
+    ["not connected", { connection: "disconnected" as const }],
+  ])(
+    "says UNKNOWN_MODEL at once when the only worker that has not read its catalog is %s",
+    (_name, state) => {
+      const unread: WorkerView = {
+        connection: "connected",
+        drained: false,
+        id: "wrk_a",
+        lastSeenAt: 1,
+        ...state,
+      };
+      const other = view("wrk_b", { models: ["iPhone 16"], platform: "ios", runtimes: ["26.0"] });
+
+      expect(rejectionOf([unread, other], REQUEST).code).toBe("UNKNOWN_MODEL");
+    },
+  );
+
   it("makes a request only a starting worker can serve wait, though another worker takes requests but lists no such model", () => {
     const { capacity: _capacity, catalogReadAt: _readAt, ...restarting } = view("wrk_a");
     const other = view("wrk_b", { models: ["iPad Pro"], platform: "ios", runtimes: ["26.0"] });
