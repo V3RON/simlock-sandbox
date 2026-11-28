@@ -375,9 +375,13 @@ export class WorkerLink {
     }
   }
 
-  // why: #99: a worker that answers `status.get` but never gives a first catalog is no proof of life; a reconnecting worker whose view keeps its earlier catalog is not that case.
+  // why: #99: a worker that answers `status.get` but never gives a first catalog is no proof of life; a reconnecting worker whose earlier catalog routing still keeps (a `starting` answer strips it from the view) is not that case.
   #hasCatalog(): boolean {
-    return this.#catalogRead || this.options.registry.view(this.workerId)?.catalog !== undefined;
+    return (
+      this.#catalogRead ||
+      this.options.registry.routingViews().find((view) => view.id === this.workerId)?.catalog !==
+        undefined
+    );
   }
 
   /** why: The round trips one refresh makes, and what they become in the view. Split out of

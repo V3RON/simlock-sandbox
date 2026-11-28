@@ -262,30 +262,50 @@ describe("GatewayService", () => {
     },
   );
 
-  it("keeps the uplink of a reconnected worker whose view kept its catalog while its refreshes keep failing with an error that is not a timeout (#99)", async () => {
-    const harness = fleet({ refreshIntervalMs: 10_000_000 });
-    await harness.service.start();
-    await harness.join("wrk_1", new ScriptedWorkerClient());
-    await vi.waitFor(() => expect(harness.service.workers.view("wrk_1")?.catalog).toBeDefined());
-    const second = new ScriptedWorkerClient();
-    second.catalogFailWith = new Error("catalog unreadable");
-    await harness.join("wrk_1", second);
-    await vi.waitFor(() => expect(second.calls).toContain("catalog.get"));
-    second.failWith = new Error("worker unreadable");
-    const statusCalls = () => second.calls.filter((call) => call === "status.get").length;
+  it.each([
+    ["a running answer", undefined],
+    ["a starting answer, which strips the catalog from its view", "starting" as const],
+  ])(
+    "keeps the uplink of a reconnected worker whose catalog the gateway kept while its refreshes keep failing with an error that is not a timeout, after %s (#99)",
+    async (_name, firstHealth) => {
+      const harness = fleet({ refreshIntervalMs: 10_000_000 });
+      await harness.service.start();
+      await harness.join("wrk_1", new ScriptedWorkerClient());
+      await vi.waitFor(() => expect(harness.service.workers.view("wrk_1")?.catalog).toBeDefined());
+      const second = new ScriptedWorkerClient();
+      second.catalogFailWith = new Error("catalog unreadable");
+      if (firstHealth !== undefined) {
+        second.status = {
+          daemon: { ...statusFixture().daemon, health: firstHealth },
+          host: hostFixture(),
+        };
+      }
+      await harness.join("wrk_1", second);
+      if (firstHealth === undefined) {
+        await vi.waitFor(() => expect(second.calls).toContain("catalog.get"));
+      } else {
+        await vi.waitFor(() =>
+          expect(harness.service.workers.view("wrk_1")?.health).toBe("starting"),
+        );
+        expect(harness.service.workers.view("wrk_1")?.catalog).toBeUndefined();
+        second.status = statusFixture();
+      }
+      second.failWith = new Error("worker unreadable");
+      const statusCalls = () => second.calls.filter((call) => call === "status.get").length;
 
-    for (let attempt = 1; attempt <= MAX_CONSECUTIVE_REFRESH_TIMEOUTS + 1; attempt++) {
-      const before = statusCalls();
-      second.pushEvent({ event: "lease.granted" });
-      await vi.waitFor(() => expect(statusCalls()).toBeGreaterThan(before));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+      for (let attempt = 1; attempt <= MAX_CONSECUTIVE_REFRESH_TIMEOUTS + 1; attempt++) {
+        const before = statusCalls();
+        second.pushEvent({ event: "lease.granted" });
+        await vi.waitFor(() => expect(statusCalls()).toBeGreaterThan(before));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
 
-    expect(harness.service.workers.view("wrk_1")?.connection).toBe("connected");
-    expect(eventNames(harness.events)).not.toContain("worker.disconnected");
+      expect(harness.service.workers.view("wrk_1")?.connection).toBe("connected");
+      expect(eventNames(harness.events)).not.toContain("worker.disconnected");
 
-    await harness.service.stop();
-  });
+      await harness.service.stop();
+    },
+  );
 
   it("does not close the link when status.get keeps answering but the dispatcher is busy (C-1)", async () => {
     // why: A refreshIntervalMs far outside this test's clock advances: `#runTick` only reschedules

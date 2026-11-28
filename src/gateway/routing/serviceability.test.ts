@@ -221,7 +221,7 @@ describe("assess", () => {
     });
   });
 
-  it("keeps a catalog-less connected worker in the set a baseline's holders are checked over, so the requires, except and capacity rows still wait for it", () => {
+  it("keeps a catalog-less connected worker in the set a baseline's holders are checked over, so the requires and except rows wait for it, and a baseline request waits when only that worker is left to take it", () => {
     const unread: WorkerView = {
       connection: "connected",
       drained: false,
