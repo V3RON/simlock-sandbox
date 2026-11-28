@@ -35,8 +35,7 @@ Seeds (ADR 0061):
 - A settle (ADR 0090) swaps a ready quick seed for its idle copy; a simulator it cannot delete keeps a `making` row for the next start's sweep.
 - A `clone` or `create` waits `ios.simulator.createTimeoutMs`. At the limit it fails but `simctl` runs on: the UDID it later prints is deleted, the seed's deletion waits for it, and 5 silent minutes more kills and logs it.
 - A `making` row of another process is swept at the first `listSources`, with its throwaway; one of this process, once older than any make takes, at the next make of its kind, never a settle's (`settle_of`).
-- A source whose folder is missing from the sources set (deleted by hand) is gone: `listSources` gives it a `staleReason` after the runtime and device type ones, and a provision drops a seed's row with no `simctl` call (safety rule 1) and makes a new seed.
-- A seed `simctl delete` calls `Invalid device` is gone: its row is dropped. `removeComponent` deletes the runtime's seeds first, then its settle rows.
+- A seed `simctl delete` calls `Invalid device`, or whose sources-set folder is gone, is gone: its row is dropped, and `doctor` names it. `removeComponent` deletes the runtime's seeds first, then its settle rows.
 
 Physical, passthrough, screen:
 
@@ -52,15 +51,15 @@ Tunnels (`device-tcp.ts`):
 
 ## Known gaps
 
-- **A restart between `simctl clone` and the durable mark under `default` (#968)** leaves one unlisted `simlock-<id>` simulator in Xcode's set. Delete it with `simctl delete`.
-- **Runtime downloads outlive deletion (#79).** Reclaim them in Xcode → Settings → Platforms.
-- **Slim costs (#87, #172).** Below iOS 18.5 a slim request gets `full`. Slim devices lose push, Spotlight, StoreKit, universal links, Siri, iCloud sync; use `--mode full`.
-- **The overrides file is undocumented.** If Apple ignores it, the readback grants `full`.
+- **A restart between `simctl clone` and the durable mark under `default` (#968)** leaves one unlisted `simlock-<id>` simulator in Xcode's set: `simctl delete` it.
+- **Runtime downloads outlive deletion (#79).** Reclaim them in Xcode → Settings.
+- **Slim costs (#87, #172).** Below iOS 18.5 a slim request gets `full`. Slim devices lose push, Spotlight, StoreKit, universal links, Siri, iCloud sync: use `--mode full`.
+- **The overrides file is undocumented:** if Apple ignores it, the readback grants `full`.
 - **A recovered slim device runs full but is recorded `slim` (#174)** until its next `makeReady`.
 - **A cold slim lease takes a full cold boot;** MCP clients need a longer timeout.
 - **A screen stream can freeze after a reboot under its lease:** the capture checks the boot only at start; reopen the Screen tab.
-- **An iPhone's rotation has not run on hardware**; only a Duo's panel switch is proven.
-- **A foldable's stream follows SpringBoard's `DisplayContentMode` log** (ADR 0075): another wording leaves it, and taps, on the panel picked at open; a tap between a fold and the new size lands on the old panel.
-- **A capture killed by SIGKILL cannot stop its CoreDevice stream**, and neither can a stop while `startMediaStream` runs past its limit.
-- **A new Xcode major turns iPhone streams off** until `vendor/screen-capture/Stubs/` is checked against it and the pin moves.
-- **Untested on an iPhone:** DeviceHub or Xcode showing the same device during a stream; the holder's `devicectl` commands during one; `stop()` ending the stream.
+- **An iPhone's rotation has not run on hardware**; a Duo's panel switch has.
+- **A foldable's stream follows SpringBoard's `DisplayContentMode` log** (ADR 0075): another wording leaves stream and taps on the panel picked at open; a tap between a fold and the new size hits the old panel.
+- **A capture killed by SIGKILL cannot stop its CoreDevice stream**, nor can a stop while `startMediaStream` runs past its limit.
+- **A new Xcode major turns iPhone streams off** until `vendor/screen-capture/Stubs/` is checked and the pin moves.
+- **Untested on an iPhone:** DeviceHub or Xcode showing the device during a stream; the holder's `devicectl` commands during one; `stop()` ending it.
