@@ -254,8 +254,23 @@ const leaseRequestsOf = (served: Served) =>
 
 async function queuedRequestIsReattachedAfterADrop(): Promise<void> {
   let asked = 0;
+  const slimGrant = { ...detachedGrant, device: { ...detachedGrant.device, mode: "slim" } };
   const served = await serveRemoteMcp(ENV, {
-    "lease.request": () => (++asked === 1 ? NO_REPLY : detachedGrant),
+    "catalog.get": () => ({
+      platforms: [
+        {
+          platform: "ios",
+          models: [],
+          runtimes: [],
+          modelAliases: {},
+          classDefaults: {},
+          modelClasses: {},
+          modelRuntimes: {},
+          slimCategories: ["widgets", "siri"],
+        },
+      ],
+    }),
+    "lease.request": () => (++asked === 1 ? NO_REPLY : slimGrant),
   });
   const granted = served.tool("lease_simulator", lease);
   await vi.waitFor(() => expect(leaseRequestsOf(served)).toHaveLength(1));
@@ -265,7 +280,12 @@ async function queuedRequestIsReattachedAfterADrop(): Promise<void> {
     `lost the connection to ${URL}; reconnecting to the waiting request`,
   );
   served.clock.advance(1_000);
-  expect(((await granted).lease as { id: string }).id).toBe("lse_env");
+  const answer = await granted;
+  expect((answer.lease as { id: string }).id).toBe("lse_env");
+  expect(
+    answer.hint,
+    "the hint's catalog read goes over the connection the request reattached on",
+  ).toBe('slim: widgets, siri off; pass except: ["<name>"] or mode: "full"');
   const [first, again] = leaseRequestsOf(served);
   expect(first?.idempotencyKey).toMatch(/\S/);
   expect(again?.idempotencyKey).toBe(first?.idempotencyKey);
