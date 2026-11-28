@@ -209,6 +209,16 @@ describe("assess", () => {
     expect(assess({ ...REQUEST, model: "iPhone 16", osVersion: "27.0" }, views)).toEqual({
       kind: "route-or-wait",
     });
+    // why: #99: the stages behind the table's rows (`except`, `requires`, a baseline) drop a catalog-less view too, so each waits as well.
+    expect(assess({ ...REQUEST, model: "iPhone 16", except: ["Caches"] }, views)).toEqual({
+      kind: "route-or-wait",
+    });
+    expect(assess({ ...REQUEST, model: "iPhone 16", requires: ["biometrics"] }, views)).toEqual({
+      kind: "route-or-wait",
+    });
+    expect(assess({ ...REQUEST, model: "iPhone 16", baseline: "warm" }, views)).toEqual({
+      kind: "route-or-wait",
+    });
   });
 
   it.each([

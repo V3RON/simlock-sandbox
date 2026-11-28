@@ -58,6 +58,10 @@ export const WORKER_CALL_TIMEOUT_MS = 10_000;
  * worker that is merely busy converging never counts against this limit at all, no matter how
  * long its startup gate stays shut. Only `status.get` itself failing to answer counts.
  *
+ * Until the link has read the worker's catalog once (#99), the rule is stricter: any failed
+ * refresh counts, and an answering `status.get` resets nothing, so a worker whose first catalog
+ * read keeps hanging or failing is closed after this many refreshes rather than left unread.
+ *
  * One is not enough -- D3's single hung `status.get` recovering on its very next attempt is a
  * real, common case (a worker briefly slow, not a half-open socket) and must not tear the link
  * down for it. But nothing was acting on a *repeated* timeout either: a half-open uplink (NAT
@@ -132,6 +136,8 @@ export class WorkerLink {
    * (inside `#rebuildView`) rather than only once a whole refresh completes -- see
    * `MAX_CONSECUTIVE_REFRESH_TIMEOUTS`'s comment for why liveness is judged on that one call. */
   #consecutiveRefreshTimeouts = 0;
+  // why: #99: until this link has read the worker's catalog once, a worker that answers `status.get` but never gives a catalog is no proof of life, so every failed refresh counts and `status.get` does not reset the count.
+  #catalogRead = false;
   // why: an incompatible worker is asked only the frozen `daemon.update` (ADR 0005 §31, ADR 0042 §1), so its refresh is that query.
   #incompatible = false;
 
@@ -342,7 +348,7 @@ export class WorkerLink {
     // reporting a machine nothing can reach. `close()` is fire-and-forget here on purpose: it
     // flips `#closed` synchronously before its own first `await`, which is what the `finally`
     // block below needs to skip queuing another refresh behind a link that is on its way out.
-    if (error instanceof WorkerCallTimeoutError) {
+    if (error instanceof WorkerCallTimeoutError || !this.#catalogRead) {
       this.#consecutiveRefreshTimeouts += 1;
       if (this.#consecutiveRefreshTimeouts >= MAX_CONSECUTIVE_REFRESH_TIMEOUTS) {
         this.#logger.warn("Worker stopped answering; closing its uplink", {
@@ -381,7 +387,7 @@ export class WorkerLink {
     const status = await this.#withTimeout(client.getStatus(), "status.get");
     // why: taken the moment status answers, so a slow read beside it cannot make the load look fresher.
     const receivedAt = this.options.clock.now();
-    this.#consecutiveRefreshTimeouts = 0;
+    if (this.#catalogRead) this.#consecutiveRefreshTimeouts = 0;
     // why: a starting worker answers `status.get` with its health, host and load only, and the rest
     // is unchecked, so its view is built from those facts; the next refresh reads it in full.
     if (status.daemon.health === "starting") {
@@ -418,6 +424,10 @@ export class WorkerLink {
     // this re-check the write below would land after the successor's own, more recent refresh,
     // overwriting a fresh view with a stale one for up to `WORKER_CALL_TIMEOUT_MS`.
     if (this.#superseded()) return;
+    if (catalog !== undefined) {
+      this.#catalogRead = true;
+      this.#consecutiveRefreshTimeouts = 0;
+    }
     // why: The leases come from `status.get` and the devices from the `list.get` after it, and a
     // worker keeps a device while a lease holds it, so a lease reported here names a device in
     // `devices` unless it ended in between. One `refresh` call commits both, so a lease is

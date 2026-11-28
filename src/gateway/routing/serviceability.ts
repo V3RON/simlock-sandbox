@@ -55,7 +55,9 @@ export type Assessment = { readonly kind: "route-or-wait" } | Rejection;
 export function assess(request: RoutableRequest, views: readonly WorkerView[]): Assessment {
   if (request.baseline === undefined) return assessFleet(request, views);
   const holders = baselineHolders(request, views);
-  return holders.kind === "reject" ? holders : assessFleet(request, holders.views);
+  if (holders.kind === "holders") return assessFleet(request, holders.views);
+  // why: #99: a connected worker whose catalog is not read yet may hold the baseline, so none known holding it waits, as the table's rows do.
+  return views.some(isUnread) ? { kind: "route-or-wait" } : holders;
 }
 
 type Holders = { readonly kind: "holders"; readonly views: readonly WorkerView[] } | Rejection;
@@ -118,6 +120,8 @@ function assessFleet(request: RoutableRequest, views: readonly WorkerView[]): As
   if (serving !== undefined) return serving;
   const requires = request.requires;
   if (requires === undefined || requires.length === 0) return { kind: "route-or-wait" };
+  // why: #99: a worker whose catalog is not read yet is not shown to lack the capability, so the request waits for it.
+  if (views.some(isUnread)) return { kind: "route-or-wait" };
   const capable = views.filter((worker) => hasCapabilities.check(worker, request) === undefined);
   if (assessTable(request, capable).kind === "route-or-wait") return { kind: "route-or-wait" };
   return {
@@ -141,7 +145,10 @@ function assessExcept(
 ): Rejection | undefined {
   const except = request.except;
   if (except === undefined) return undefined;
-  const keeping = views.filter((worker) => keepsExcept.check(worker, request) === undefined);
+  // why: #99: a worker whose catalog is not read yet is not shown to slim the names.
+  const keeping = views.filter(
+    (worker) => isUnread(worker) || keepsExcept.check(worker, request) === undefined,
+  );
   if (assessServing(request, keeping) === undefined) return undefined;
   if (
     keeping.some(

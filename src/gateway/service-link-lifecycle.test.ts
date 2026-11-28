@@ -4,6 +4,7 @@ import { promiseState } from "../test-support/promise-state.js";
 import { createRoutingPolicy } from "./routing.js";
 import { REJECTION_COALESCE_WINDOW_MS } from "./service.js";
 import {
+  catalogFixture,
   deviceFixture,
   hostFixture,
   leaseFixture,
@@ -206,40 +207,60 @@ describe("GatewayService", () => {
     await harness.service.stop();
   });
 
-  it("keeps a worker's view unread and its link open while its first catalog.get fails with an error that is not a timeout, so a request only it could serve keeps waiting", async () => {
-    const harness = fleet({ refreshIntervalMs: 10_000_000 });
-    await harness.service.start();
-    const broken = new ScriptedWorkerClient();
-    broken.catalogFailWith = new Error("catalog unreadable");
-    await harness.join("wrk_1", broken);
-    const other = new ScriptedWorkerClient();
-    await harness.join("wrk_2", other);
-    await vi.waitFor(() => expect(harness.service.workers.view("wrk_2")?.catalog).toBeDefined());
+  it.each([
+    ["hangs", (worker: ScriptedWorkerClient) => worker.hangingCalls.add("catalog.get")],
+    [
+      "fails with an error that is not a timeout",
+      (worker: ScriptedWorkerClient) => {
+        worker.catalogFailWith = new Error("catalog unreadable");
+      },
+    ],
+  ])(
+    "closes the uplink once its first catalog.get %s MAX_CONSECUTIVE_REFRESH_TIMEOUTS times while status.get answers, and a request only it could have served then fails UNKNOWN_MODEL (#99)",
+    async (_name, breakCatalog) => {
+      const harness = fleet({ refreshIntervalMs: 10_000_000 });
+      await harness.service.start();
+      const broken = new ScriptedWorkerClient();
+      breakCatalog(broken);
+      await harness.join("wrk_1", broken);
+      const other = new ScriptedWorkerClient();
+      other.catalog = catalogFixture([
+        { models: ["iPhone 17"], platform: "ios", runtimes: ["26.0"] },
+      ]);
+      await harness.join("wrk_2", other);
+      await vi.waitFor(() => expect(harness.service.workers.view("wrk_2")?.catalog).toBeDefined());
+      const unlistedModel = {
+        model: "Unlisted Model",
+        physical: false,
+        platform: "ios",
+      } as const;
+      const policy = createRoutingPolicy("warm-then-free");
+      const catalogCalls = () => broken.calls.filter((call) => call === "catalog.get").length;
 
-    for (let attempt = 1; attempt <= MAX_CONSECUTIVE_REFRESH_TIMEOUTS + 2; attempt++) {
-      const before = broken.calls.filter((call) => call === "catalog.get").length;
-      broken.pushEvent({ event: "lease.granted" });
+      for (let attempt = 1; attempt <= MAX_CONSECUTIVE_REFRESH_TIMEOUTS; attempt++) {
+        expect(harness.service.workers.view("wrk_1")?.connection).toBe("connected");
+        expect(policy.assess(unlistedModel, harness.service.workers.routingViews())).toEqual({
+          kind: "route-or-wait",
+        });
+        // why: the first refresh is the join's own; each later one is started by an event.
+        if (attempt > 1) broken.pushEvent({ event: "lease.granted" });
+        await vi.waitFor(() => expect(catalogCalls()).toBeGreaterThanOrEqual(attempt));
+        harness.clock.advance(WORKER_CALL_TIMEOUT_MS);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+
       await vi.waitFor(() =>
-        expect(broken.calls.filter((call) => call === "catalog.get").length).toBeGreaterThan(
-          before,
-        ),
+        expect(harness.service.workers.view("wrk_1")?.connection).toBe("disconnected"),
       );
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+      expect(eventNames(harness.events)).toContain("worker.disconnected");
+      expect(policy.assess(unlistedModel, harness.service.workers.routingViews())).toMatchObject({
+        code: "UNKNOWN_MODEL",
+        kind: "reject",
+      });
 
-    const view = harness.service.workers.view("wrk_1");
-    expect(view?.connection).toBe("connected");
-    expect(view?.catalog).toBeUndefined();
-    expect(eventNames(harness.events)).not.toContain("worker.disconnected");
-    expect(
-      createRoutingPolicy("warm-then-free").assess(
-        { model: "Unlisted Model", physical: false, platform: "ios" },
-        harness.service.workers.routingViews(),
-      ),
-    ).toEqual({ kind: "route-or-wait" });
-
-    await harness.service.stop();
-  });
+      await harness.service.stop();
+    },
+  );
 
   it("does not close the link when status.get keeps answering but the dispatcher is busy (C-1)", async () => {
     // why: A refreshIntervalMs far outside this test's clock advances: `#runTick` only reschedules

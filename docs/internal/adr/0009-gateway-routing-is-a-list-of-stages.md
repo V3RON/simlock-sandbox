@@ -137,11 +137,14 @@ neither takes requests nor is known. Alone, it gives row 1, never a false
 session, so "not read yet" and "read and empty" can be told apart.
 
 While such a worker is connected and not drained (as every worker is after a
-gateway restart), a request waits: rows 2 to 5 do not reject, because the
-unread catalog may list what no other worker does. Row 1 is unchanged. Two
-consecutive refresh timeouts close the link, which ends the window; a first
-catalog read that fails otherwise leaves the worker unread and the request
-waiting, until its own wait limit.
+gateway restart), a request waits: rows 2 to 5, and the `except`, `requires`
+and baseline checks, do not reject, because the unread catalog may list or
+offer what no other worker does. Row 1 is unchanged. Until the worker's
+catalog has been read once, every failed refresh (a timeout or an error)
+counts toward closing the link, and an answering `status.get` does not reset
+the count. Two such failures close the link, which ends the window: the view
+goes disconnected and a waiting request is judged without it. After a first
+successful read, only `status.get` timeouts count, as before.
 
 ### 5. Refusals
 
