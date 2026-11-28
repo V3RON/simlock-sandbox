@@ -107,6 +107,7 @@ export class NukeService implements NukeExecutor {
       }
 
       for (const device of this.options.registry.snapshot.virtualDevices) {
+        if (platform !== undefined && device.spec.platform !== platform) continue;
         try {
           await this.#resetDevice(device, deleteDevices);
         } catch (error: unknown) {
