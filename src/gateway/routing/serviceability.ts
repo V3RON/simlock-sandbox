@@ -196,6 +196,7 @@ function assessLeading(
   views: readonly WorkerView[],
 ): Rejection | undefined {
   if (takersOf(request, views).length === 0) return noWorker();
+  if (views.some(isUnread)) return undefined;
 
   const known = views.filter(isKnown);
   const platform = request.platform;
@@ -253,7 +254,12 @@ function assessServing(
       : takers.some(
           (worker) => servesMode(worker, request) && matchRequest(worker, request) !== undefined,
         );
-  return fits ? undefined : noWorker();
+  return fits || views.some(isUnread) ? undefined : noWorker();
+}
+
+// why: ADR 0009 §4: a connected worker whose first catalog is on the way may serve what no other worker lists, so a request waits for it, not fails.
+function isUnread(worker: WorkerView): boolean {
+  return worker.connection === "connected" && !worker.drained && worker.catalog === undefined;
 }
 
 function isKnown(worker: WorkerView): boolean {

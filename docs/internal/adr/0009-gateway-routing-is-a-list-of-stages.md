@@ -136,6 +136,11 @@ neither takes requests nor is known. Alone, it gives row 1, never a false
 `UNKNOWN_MODEL`. The view records when the catalog was read in the current
 session, so "not read yet" and "read and empty" can be told apart.
 
+While such a worker is connected and not drained (as every worker is after a
+gateway restart), a request waits: rows 2 to 5 do not reject, because the
+unread catalog may list what no other worker does. Row 1 is unchanged. The
+link's refresh timeout ends the window.
+
 ### 5. Refusals
 
 A worker's immediate `NO_CAPACITY` is remembered per request, against a key
