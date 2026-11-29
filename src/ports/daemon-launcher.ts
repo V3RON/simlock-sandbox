@@ -91,15 +91,25 @@ export interface NodeDaemonLauncherOptions {
  * import), their parents left to the default and an existing one left as it is. `chmod` because the umask can only take bits from `mkdir`'s mode.
  */
 async function createDataDirectory(directory: string): Promise<void> {
-  await mkdir(dirname(directory), { recursive: true });
-  try {
-    await mkdir(directory, { mode: 0o700 });
-  } catch (error: unknown) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST")
-      return;
-    throw error;
+  // why: the directory is tried first, and its parent made only on ENOENT: on Windows a recursive
+  // `mkdir` of a drive root (`D:\`) fails with EPERM although it exists, so an existing parent is
+  // never passed to `mkdir`.
+  for (const parentMade of [false, true]) {
+    try {
+      await mkdir(directory, { mode: 0o700 });
+      break;
+    } catch (error: unknown) {
+      const code = errorCode(error);
+      if (code === "EEXIST") return;
+      if (code !== "ENOENT" || parentMade) throw error;
+      await mkdir(dirname(directory), { recursive: true });
+    }
   }
   await chmod(directory, 0o700);
+}
+
+function errorCode(error: unknown): unknown {
+  return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
 }
 
 export class NodeDaemonLauncher implements DaemonLauncher {
