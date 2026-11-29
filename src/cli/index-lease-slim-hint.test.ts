@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogGetOutput, LeaseGrant } from "../simlock-client/client.js";
+import { FakeClock } from "../ports/index.js";
 import { runCli } from "./index.js";
-import { detachedGrant, fakeClient, outputCapture } from "./test-index.js";
+import { detachedGrant, fakeClient, outputCapture, settle } from "./test-index.js";
 
 const ALL_SIXTEEN = [
   "widgets",
@@ -71,6 +72,8 @@ describe("simlock lease: the slim hint line", () => {
       name: string;
       args: string[];
       platform?: string;
+      read?: () => Promise<CatalogGetOutput>;
+      stdoutHas?: string;
       grant: LeaseGrant;
       catalog: CatalogGetOutput;
       line: string | undefined;
@@ -151,6 +154,33 @@ describe("simlock lease: the slim hint line", () => {
         catalogCalls: 0,
       },
       {
+        name: "catalog read rejects",
+        args: [],
+        grant: slimGrant(),
+        catalog: iosCatalog(ALL_SIXTEEN),
+        read: () => Promise.reject(new Error("catalog down")),
+        line: undefined,
+        catalogCalls: 1,
+      },
+      {
+        name: "catalog read unanswered past 2 s",
+        args: [],
+        grant: slimGrant(),
+        catalog: iosCatalog(ALL_SIXTEEN),
+        read: () => new Promise<CatalogGetOutput>(() => undefined),
+        line: undefined,
+        catalogCalls: 1,
+      },
+      {
+        name: "export-env",
+        args: ["--export-env"],
+        grant: { ...slimGrant(), environment: { SIMLOCK_DEVICE: "device-1" } },
+        catalog: iosCatalog(ALL_SIXTEEN),
+        line: slimLine(ALL_SIXTEEN),
+        catalogCalls: 1,
+        stdoutHas: "export SIMLOCK_DEVICE='device-1'",
+      },
+      {
         name: "physical",
         args: ["--physical"],
         grant: {
@@ -167,24 +197,45 @@ describe("simlock lease: the slim hint line", () => {
         catalogCalls: 0,
       },
     ];
-    for (const { name, args, platform, grant, catalog, line, catalogCalls } of cases) {
+    for (const {
+      name,
+      args,
+      platform,
+      grant,
+      catalog,
+      read,
+      line,
+      catalogCalls,
+      stdoutHas,
+    } of cases) {
       const output = outputCapture();
+      const clock = new FakeClock(0);
       let catalogReads = 0;
-      const exitCode = await runCli(
+      let finished = false;
+      const exit = runCli(
         ["lease", "--platform", platform ?? "ios", ...args, "--detach"],
         output.environmentWith({
+          clock,
           connectAdmin: async () =>
             fakeClient({
               getCatalog: () => {
                 catalogReads += 1;
-                return Promise.resolve(catalog);
+                return read === undefined ? Promise.resolve(catalog) : read();
               },
               requestLease: () => Promise.resolve(grant),
             }),
         }),
-      );
-      expect(exitCode, name).toBe(0);
-      expect(JSON.parse(output.stdout), name).toMatchObject({ device: { id: grant.device.id } });
+      ).then((code) => {
+        finished = true;
+        return code;
+      });
+      for (let tick = 0; tick < 60 && !finished; tick += 1) {
+        await settle();
+        clock.advance(100);
+      }
+      expect(finished, `${name}: the command went on`).toBe(true);
+      expect(await exit, name).toBe(0);
+      expect(output.stdout, name).toContain(stdoutHas ?? `"id":"${grant.device.id}"`);
       expect(slimNotices(output.stderr), name).toEqual(line === undefined ? [] : [line]);
       expect(catalogReads, name).toBe(catalogCalls);
     }
