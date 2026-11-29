@@ -94,17 +94,28 @@ export interface SlimCatalogReader {
   getCatalog(input: { readonly platform: "ios" }): Promise<{
     readonly platforms: readonly {
       readonly platform: string;
-      readonly slimCategories?: readonly string[];
+      readonly slimCategories?: readonly string[] | undefined;
     }[];
   }>;
 }
 
+/**
+ * why: The categories a slim iOS device has off, for the hint line: the worker's catalog list
+ * minus what the lease kept (`device.except`). The client cannot see the worker's config, and
+ * the catalog already carries it.
+ */
 export async function slimCategoriesOff(
-  _client: SlimCatalogReader,
-  _device: { readonly mode?: string; readonly except?: readonly string[] },
+  client: SlimCatalogReader,
+  device: {
+    readonly mode?: string | undefined;
+    readonly except?: readonly string[] | undefined;
+  },
   _clock: Clock,
 ): Promise<readonly string[]> {
-  return [];
+  if (device.mode !== "slim") return [];
+  const catalog = await client.getCatalog({ platform: "ios" });
+  const listed = catalog.platforms.find((entry) => entry.platform === "ios")?.slimCategories ?? [];
+  return listed.filter((name) => device.except?.includes(name) !== true);
 }
 
 /**
