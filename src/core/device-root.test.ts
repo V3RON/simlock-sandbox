@@ -171,7 +171,7 @@ describe("ensureOwnedRoot", () => {
   });
 
   it("creates a root directly under a filesystem root when a recursive mkdir of that root fails EPERM, as on Windows (#122)", async () => {
-    const filesystem = new RootRefusingMkdirpFilesystem(uid);
+    const filesystem = new RootRefusingMkdirpFilesystem(undefined, uid);
     const driveRoot = resolve("/simlock-devices");
 
     await expect(ensure(filesystem, { path: driveRoot })).resolves.toBe(driveRoot);
