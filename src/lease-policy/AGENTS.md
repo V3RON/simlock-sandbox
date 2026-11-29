@@ -1,6 +1,6 @@
 # Lease policy
 
-Does: the client-side renew timer the CLI and MCP share — renew at a third of the TTL.
+Does: what the CLI and MCP share — the client-side renew timer (renew at a third of the TTL) and the slim hint's category list (`slimCategoriesOff`, never throws, waits at most 2 s).
 
 ## Rules
 
