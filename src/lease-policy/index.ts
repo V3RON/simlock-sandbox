@@ -87,7 +87,7 @@ export async function awaitWithin<T>(
 }
 
 /** why: How long a slim lease waits for the catalog read behind its hint line; the hint never slows a lease past this. */
-export const SLIM_HINT_TIMEOUT_MS = 2_000;
+const SLIM_HINT_TIMEOUT_MS = 2_000;
 
 /** why: What I1 reads of a client: the iOS catalog entry's slim categories, nothing else. */
 export interface SlimCatalogReader {
