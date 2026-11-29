@@ -1,6 +1,6 @@
 # Lease policy
 
-Does: the client-side renew timer the CLI and MCP share — renew at a third of the TTL; and the slim hint's category list, which never fails or slows a lease.
+Does: the client-side renew timer the CLI and MCP share — renew at a third of the TTL; and the slim hint's category list, which never fails a lease and waits at most 2 s.
 
 ## Rules
 
