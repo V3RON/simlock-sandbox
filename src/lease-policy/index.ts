@@ -86,6 +86,27 @@ export async function awaitWithin<T>(
   }
 }
 
+/** why: How long a slim lease waits for the catalog read behind its hint line; the hint never slows a lease past this. */
+export const SLIM_HINT_TIMEOUT_MS = 2_000;
+
+/** why: What I1 reads of a client: the iOS catalog entry's slim categories, nothing else. */
+export interface SlimCatalogReader {
+  getCatalog(input: { readonly platform: "ios" }): Promise<{
+    readonly platforms: readonly {
+      readonly platform: string;
+      readonly slimCategories?: readonly string[];
+    }[];
+  }>;
+}
+
+export async function slimCategoriesOff(
+  _client: SlimCatalogReader,
+  _device: { readonly mode?: string; readonly except?: readonly string[] },
+  _clock: Clock,
+): Promise<readonly string[]> {
+  return [];
+}
+
 /**
  * why: The subset of a `LeaseRecord` renewal needs back: the width the lease now has, and when it
  * ends. `ttlMs` is optional only so a caller with an older record shape (or a test double
