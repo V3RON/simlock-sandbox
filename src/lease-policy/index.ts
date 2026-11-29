@@ -86,6 +86,45 @@ export async function awaitWithin<T>(
   }
 }
 
+/** why: How long a slim lease waits for the catalog read behind its hint line; the hint never slows a lease past this. */
+const SLIM_HINT_TIMEOUT_MS = 2_000;
+
+/** why: What I1 reads of a client: the iOS catalog entry's slim categories, nothing else. */
+export interface SlimCatalogReader {
+  getCatalog(input: { readonly platform: "ios" }): Promise<{
+    readonly platforms: readonly {
+      readonly platform: string;
+      readonly slimCategories?: readonly string[] | undefined;
+    }[];
+  }>;
+}
+
+/**
+ * why: The categories a slim iOS device has off, for the hint line: the worker's catalog list
+ * minus what the lease kept (`device.except`). The client cannot see the worker's config, and
+ * the catalog already carries it.
+ */
+export async function slimCategoriesOff(
+  client: SlimCatalogReader,
+  device: {
+    readonly mode?: string | undefined;
+    readonly except?: readonly string[] | undefined;
+  },
+  clock: Clock,
+): Promise<readonly string[]> {
+  if (device.mode !== "slim") return [];
+  // why: the hint must never fail or slow a lease, so a rejected or late read answers no names.
+  const catalog = await awaitWithin(
+    clock,
+    SLIM_HINT_TIMEOUT_MS,
+    client.getCatalog({ platform: "ios" }),
+    "Timed out reading the catalog for the slim hint",
+  ).catch(() => undefined);
+  if (catalog === undefined) return [];
+  const listed = catalog.platforms.find((entry) => entry.platform === "ios")?.slimCategories ?? [];
+  return listed.filter((name) => device.except?.includes(name) !== true);
+}
+
 /**
  * why: The subset of a `LeaseRecord` renewal needs back: the width the lease now has, and when it
  * ends. `ttlMs` is optional only so a caller with an older record shape (or a test double

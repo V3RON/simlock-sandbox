@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   awaitWithin,
   RELEASE_TIMEOUT_MS,
+  slimCategoriesOff,
   startLeaseRenewal,
   startReconnect,
   UNREACHABLE_GIVE_UP_MS,
@@ -19,6 +20,7 @@ import type { DeviceClass, Role } from "../../contract/index.js";
 import { checkedFarmOrigin, connectDaemonClient } from "../connect.js";
 import { commandArgs, requiredPositional, UsageError, withHelpHint, writeResult } from "../args.js";
 import { parseDuration } from "../duration.js";
+import { escapeControl } from "../escape.js";
 import { checkedRunId } from "./run-id.js";
 import { writeError } from "../errors.js";
 import { reconnectToFarm } from "../remote-reconnect.js";
@@ -394,7 +396,18 @@ async function runLease(
     const result = { ...grant, role: client.role };
     if (values["export-env"] === true) writeExportEnv(environment, result);
     else writeResult((value) => environment.stdout.write(value), result);
-    if (termination === undefined) return 0;
+    const writeSlimHint = async (): Promise<void> => {
+      const categoriesOff = await slimCategoriesOff(client, grant.device, environment.clock);
+      if (categoriesOff.length > 0) {
+        environment.stderr.write(
+          `${JSON.stringify({ notice: `slim: ${categoriesOff.map(escapeControl).join(", ")} off; use --except <name> or --mode full` })}\n`,
+        );
+      }
+    };
+    if (termination === undefined) {
+      await writeSlimHint();
+      return 0;
+    }
     if (connectionLost) return ERROR_TABLE.DAEMON_CONNECTION_LOST.cliExitCode;
     const grantedLease = grant.lease;
     const beginRenewal = (ttlMs: number, ttlDeadline: number): void => {
@@ -473,6 +486,9 @@ async function runLease(
       };
     }
     beginRenewal(grant.lease.ttlMs, grant.lease.ttlDeadline);
+    // why: Read after the reconnect handler is armed, so a connection that drops during the
+    // catalog wait is ridden out like any other drop of a held lease.
+    await writeSlimHint();
     await Promise.race([termination.settled, leaseLostSignal, connectionLostSignal]);
     if (leaseLost) return LEASE_LOST_EXIT_CODE;
     if (connectionLost) return ERROR_TABLE.DAEMON_CONNECTION_LOST.cliExitCode;
