@@ -60,6 +60,23 @@ function slimNotices(stderr: string): string[] {
     .flatMap((line) => (line.notice?.startsWith("slim:") === true ? [line.notice] : []));
 }
 
+// why: the catalog bound is 2 s, so a hung read must still hold the command just before it and release it at it.
+async function driveClock(clock: FakeClock, isDone: () => boolean, name: string): Promise<void> {
+  if (name.endsWith("past 2 s")) {
+    await settle();
+    clock.advance(1_999);
+    await settle();
+    expect(isDone(), `${name}: still waiting just before 2 s`).toBe(false);
+    clock.advance(1);
+    await settle();
+    expect(isDone(), `${name}: answered at 2 s`).toBe(true);
+  }
+  for (let tick = 0; tick < 60 && !isDone(); tick += 1) {
+    await settle();
+    clock.advance(100);
+  }
+}
+
 describe("simlock lease: the slim hint line", () => {
   it("prints one stderr notice naming the categories a slim iOS lease has off, after the grant, and none otherwise", async () => {
     const slimLine = (names: readonly string[]) =>
@@ -238,20 +255,7 @@ describe("simlock lease: the slim hint line", () => {
         finished = true;
         return code;
       });
-      if (name.endsWith("past 2 s")) {
-        // why: the bound is 2 s, so just before it the command still waits and at it the command goes on.
-        await settle();
-        clock.advance(1_999);
-        await settle();
-        expect(finished, `${name}: still waiting just before 2 s`).toBe(false);
-        clock.advance(1);
-        await settle();
-        expect(finished, `${name}: answered at 2 s`).toBe(true);
-      }
-      for (let tick = 0; tick < 60 && !finished; tick += 1) {
-        await settle();
-        clock.advance(100);
-      }
+      await driveClock(clock, () => finished, name);
       expect(finished, `${name}: the command went on`).toBe(true);
       expect(await exit, name).toBe(0);
       expect(output.stdout, name).toContain(stdoutHas ?? `"id":"${grant.device.id}"`);
