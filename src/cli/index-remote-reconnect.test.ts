@@ -413,6 +413,26 @@ async function neverBackBeforeTheDeadline(): Promise<void> {
   expect(held.attempts).toHaveLength(7);
 }
 
+async function aDropDuringTheSlimHintReadIsRiddenOut(): Promise<void> {
+  const slim = {
+    ...detachedGrant,
+    device: { ...detachedGrant.device, mode: "slim" as const },
+  };
+  const held = holdRemoteLease(() => ({
+    "lease.request": () => slim,
+    "catalog.get": () => NO_REPLY,
+  }));
+  await vi.waitFor(() => expect(held.farm.requestTypes()).toContain("catalog.get"));
+  held.farm.connections[0]?.peer.dropped(1006, "");
+  await vi.waitFor(() => expect(held.stderr()).toContain("lost the connection"));
+  held.clock.advance(1_000);
+  await vi.waitFor(() => expect(held.stderr()).toContain("reconnected"));
+  expect(held.exitCode(), "the command is still holding the lease").toBeUndefined();
+  held.signals.emit("SIGINT");
+  expect(await ends(held)).toBe(0);
+  expect(held.farm.requestTypes().at(-1)).toBe("lease.release");
+}
+
 describe("CLI: a held remote lease across a network drop", () => {
   it("a held remote lease rides out a network drop: it reconnects, renews and holds on until its deadline, ends by what the farm answers, and a queued request asks again", async () => {
     await rideOutADropBeforeTheDeadline();
@@ -423,5 +443,6 @@ describe("CLI: a held remote lease across a network drop", () => {
     await dropWhileQueued();
     await ctrlCWhileReconnectingBeforeTheGrantCancelsTheRequest();
     await queuedRequestSurvivesRestartsAndEndsWhenTheFarmStaysAway();
+    await aDropDuringTheSlimHintReadIsRiddenOut();
   });
 });

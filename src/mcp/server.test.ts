@@ -705,6 +705,16 @@ describe("MCP lease_simulator: the slim hint", () => {
         platform: "android" as const,
         expectCalls: 0,
       },
+      "hint longer than the declared bound": {
+        grant: slimGrant(),
+        getCatalog: () =>
+          Promise.resolve(
+            catalogOf(
+              "ios",
+              Array.from({ length: 32 }, (_, index) => `${index}`.padEnd(32, "x")),
+            ),
+          ),
+      },
       "catalog read rejects": {
         grant: slimGrant(),
         getCatalog: () => Promise.reject(new Error("daemon is gone")),

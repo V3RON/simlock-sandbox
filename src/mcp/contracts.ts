@@ -43,9 +43,12 @@ export const leaseSimulatorInputSchema = leaseRequestFields.omit({
 export const leaseSimulatorCheckedInputSchema =
   leaseSimulatorInputSchema.superRefine(refuseModelWithClass());
 
+/** why: The bound the tool's `hint` is declared with; the session drops a longer hint rather than fail the call. */
+export const LEASE_HINT_MAX_LENGTH = 1024;
+
 /** `lease.request`'s output verbatim -- the device/lease/timing grant. */
 export const leaseSimulatorOutputSchema = OPERATIONS["lease.request"].output.extend({
-  hint: z.string().max(1024).optional(),
+  hint: z.string().max(LEASE_HINT_MAX_LENGTH).optional(),
 });
 
 export const listDevicesInputSchema = OPERATIONS["catalog.get"].input;

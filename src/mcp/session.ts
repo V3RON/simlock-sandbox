@@ -37,6 +37,7 @@ import type {
   RotateDeviceOutput,
   RunOnDeviceInput,
 } from "./contracts.js";
+import { LEASE_HINT_MAX_LENGTH } from "./contracts.js";
 import { errorMessage } from "../shared/index.js";
 
 /**
@@ -207,10 +208,9 @@ export class McpSession {
       this.#startRenewal(grant.lease);
       const categoriesOff = await slimCategoriesOff(client, grant.device, this.#clock);
       if (categoriesOff.length === 0) return grant;
-      return {
-        ...grant,
-        hint: `slim: ${categoriesOff.join(", ")} off; pass except: ["<name>"] or mode: "full"`,
-      };
+      const hint = `slim: ${categoriesOff.join(", ")} off; pass except: ["<name>"] or mode: "full"`;
+      // why: the hint is a courtesy: one over the declared bound would make the SDK reject the answer while the lease stays held.
+      return hint.length > LEASE_HINT_MAX_LENGTH ? grant : { ...grant, hint };
     });
   }
 

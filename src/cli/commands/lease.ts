@@ -396,13 +396,17 @@ async function runLease(
     const result = { ...grant, role: client.role };
     if (values["export-env"] === true) writeExportEnv(environment, result);
     else writeResult((value) => environment.stdout.write(value), result);
-    const categoriesOff = await slimCategoriesOff(client, grant.device, environment.clock);
-    if (categoriesOff.length > 0) {
+    const writeSlimNotice = async (): Promise<void> => {
+      const categoriesOff = await slimCategoriesOff(client, grant.device, environment.clock);
+      if (categoriesOff.length === 0) return;
       environment.stderr.write(
         `${JSON.stringify({ notice: `slim: ${categoriesOff.map(escapeControl).join(", ")} off; use --except <name> or --mode full` })}\n`,
       );
+    };
+    if (termination === undefined) {
+      await writeSlimNotice();
+      return 0;
     }
-    if (termination === undefined) return 0;
     if (connectionLost) return ERROR_TABLE.DAEMON_CONNECTION_LOST.cliExitCode;
     const grantedLease = grant.lease;
     const beginRenewal = (ttlMs: number, ttlDeadline: number): void => {
@@ -481,6 +485,8 @@ async function runLease(
       };
     }
     beginRenewal(grant.lease.ttlMs, grant.lease.ttlDeadline);
+    // why: after the renewal and the drop handler are set up, and not awaited: a drop or a signal during the catalog read must be ridden out or end the command, not wait behind it.
+    void writeSlimNotice();
     await Promise.race([termination.settled, leaseLostSignal, connectionLostSignal]);
     if (leaseLost) return LEASE_LOST_EXIT_CODE;
     if (connectionLost) return ERROR_TABLE.DAEMON_CONNECTION_LOST.cliExitCode;
