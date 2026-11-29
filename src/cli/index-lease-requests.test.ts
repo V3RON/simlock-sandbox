@@ -1138,7 +1138,11 @@ describe("CLI: the slim hint line", () => {
       if (expectCalls !== undefined) expect(result.calls.length, name).toBe(expectCalls);
     }
 
-    const exported = await lease({ flags: ["--export-env"] });
+    const exported = await lease({
+      flags: ["--export-env"],
+      grant: { ...slimGrant(), environment: { SIMLOCK_DEVICE_ID: "ABCD" } },
+    });
+    expect(exported.stdout).toContain("SIMLOCK_DEVICE_ID");
     expect(exported.stderr).toBe(`${hint(allSixteen)}\n`);
     expect(exported.stdout).not.toContain("slim:");
     expect(exported.exitCode).toBe(0);

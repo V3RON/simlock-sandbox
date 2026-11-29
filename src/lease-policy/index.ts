@@ -93,17 +93,31 @@ export interface SlimHintClient {
   getCatalog(input: { platform: "ios" }): Promise<{
     readonly platforms: readonly {
       readonly platform: string;
-      readonly slimCategories?: readonly string[];
+      readonly slimCategories?: readonly string[] | undefined;
     }[];
   }>;
 }
 
 export async function slimCategoriesOff(
-  _client: SlimHintClient,
-  _device: { readonly mode?: string; readonly except?: readonly string[] },
-  _clock: Clock,
+  client: SlimHintClient,
+  device: { readonly mode?: string | undefined; readonly except?: readonly string[] | undefined },
+  clock: Clock,
 ): Promise<readonly string[]> {
-  return [];
+  if (device.mode !== "slim") return [];
+  try {
+    const catalog = await awaitWithin(
+      clock,
+      SLIM_HINT_TIMEOUT_MS,
+      client.getCatalog({ platform: "ios" }),
+      "Timed out reading the catalog for the slim hint",
+    );
+    const kept = new Set(device.except ?? []);
+    const entry = catalog.platforms.find((candidate) => candidate.platform === "ios");
+    return (entry?.slimCategories ?? []).filter((name) => !kept.has(name));
+  } catch {
+    // why: the hint is a courtesy: a failed or slow catalog read must never fail or hold a lease.
+    return [];
+  }
 }
 
 /**
