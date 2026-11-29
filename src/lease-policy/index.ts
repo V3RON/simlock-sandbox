@@ -110,10 +110,17 @@ export async function slimCategoriesOff(
     readonly mode?: string | undefined;
     readonly except?: readonly string[] | undefined;
   },
-  _clock: Clock,
+  clock: Clock,
 ): Promise<readonly string[]> {
   if (device.mode !== "slim") return [];
-  const catalog = await client.getCatalog({ platform: "ios" });
+  // why: the hint must never fail or slow a lease, so a rejected or late read answers no names.
+  const catalog = await awaitWithin(
+    clock,
+    SLIM_HINT_TIMEOUT_MS,
+    client.getCatalog({ platform: "ios" }),
+    "Timed out reading the catalog for the slim hint",
+  ).catch(() => undefined);
+  if (catalog === undefined) return [];
   const listed = catalog.platforms.find((entry) => entry.platform === "ios")?.slimCategories ?? [];
   return listed.filter((name) => device.except?.includes(name) !== true);
 }
