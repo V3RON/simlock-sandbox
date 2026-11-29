@@ -17,6 +17,7 @@ import {
   reconnectWhileWaiting,
   RELEASE_TIMEOUT_MS,
   startLeaseRenewal,
+  slimCategoriesOff,
   startReconnect,
   UNREACHABLE_GIVE_UP_MS,
   type LeaseRenewal,
@@ -204,7 +205,12 @@ export class McpSession {
       }
       this.#heldLeaseId = grant.lease.id;
       this.#startRenewal(grant.lease);
-      return grant;
+      const categoriesOff = await slimCategoriesOff(client, grant.device, this.#clock);
+      if (categoriesOff.length === 0) return grant;
+      return {
+        ...grant,
+        hint: `slim: ${categoriesOff.join(", ")} off; pass except: ["<name>"] or mode: "full"`,
+      };
     });
   }
 
