@@ -1089,6 +1089,11 @@ describe("CLI: the slim hint line", () => {
     const kept = await lease({ grant: slimGrant(["siri"]) });
     expect(kept.stderr).toBe(`${hint(allSixteen.filter((name) => name !== "siri"))}\n`);
 
+    const escaped = await lease({
+      getCatalog: () => Promise.resolve(catalogOf(["wi\u009bdgets"])),
+    });
+    expect(escaped.stderr).toBe(`${hint(["wi\\u009bdgets"])}\n`);
+
     const silent = {
       "except covers the list": {
         grant: slimGrant(["a", "b"]),
