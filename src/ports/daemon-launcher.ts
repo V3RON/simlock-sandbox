@@ -91,7 +91,10 @@ export interface NodeDaemonLauncherOptions {
  * import), their parents left to the default and an existing one left as it is. `chmod` because the umask can only take bits from `mkdir`'s mode.
  */
 async function createDataDirectory(directory: string): Promise<void> {
-  await mkdir(dirname(directory), { recursive: true });
+  const parent = dirname(directory);
+  // why: Node on Windows rejects a recursive `mkdir` of a root (`D:\`, a UNC share root) with
+  // `EPERM` although it exists, so a root parent is left alone (#122).
+  if (dirname(parent) !== parent) await mkdir(parent, { recursive: true });
   try {
     await mkdir(directory, { mode: 0o700 });
   } catch (error: unknown) {
