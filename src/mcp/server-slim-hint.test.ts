@@ -97,6 +97,16 @@ describe("MCP lease_simulator: the slim hint", () => {
         hint: undefined,
       },
       {
+        name: "names too long for the output schema's bound: the lease still answers, without a hint",
+        input: { platform: "ios", mode: "slim" },
+        grant: slimGrant(),
+        read: () =>
+          Promise.resolve(
+            catalogOf(Array.from({ length: 32 }, (_, index) => `${index}`.padStart(32, "c"))),
+          ),
+        hint: undefined,
+      },
+      {
         name: "catalog read rejects",
         input: { platform: "ios", mode: "slim" },
         grant: slimGrant(),
@@ -122,6 +132,16 @@ describe("MCP lease_simulator: the slim hint", () => {
           answered = true;
           return result;
         });
+        if (name.endsWith("past 2 s")) {
+          // why: the bound is 2 s, so just before it the call still waits and at it the call answers.
+          await settle();
+          clock.advance(1_999);
+          await settle();
+          expect(answered, `${name}: still waiting just before 2 s`).toBe(false);
+          clock.advance(1);
+          await settle();
+          expect(answered, `${name}: answered at 2 s`).toBe(true);
+        }
         for (let tick = 0; tick < 60 && !answered; tick += 1) {
           await settle();
           clock.advance(100);
@@ -134,7 +154,7 @@ describe("MCP lease_simulator: the slim hint", () => {
         expect(JSON.parse(text(result)), name).toEqual(structured);
         const { hint: _hint, ...rest } = structured;
         expect(rest, name).toEqual(grant);
-        expect(leaseSimulatorOutputSchema.parse(structured), name).toBeDefined();
+        expect(leaseSimulatorOutputSchema.parse(structured).hint, name).toBe(hint);
       } finally {
         await close();
       }

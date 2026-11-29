@@ -37,6 +37,7 @@ import type {
   RotateDeviceOutput,
   RunOnDeviceInput,
 } from "./contracts.js";
+import { SLIM_HINT_MAX_LENGTH } from "./contracts.js";
 import { errorMessage } from "../shared/index.js";
 
 /**
@@ -207,10 +208,10 @@ export class McpSession {
       this.#startRenewal(grant.lease);
       const categoriesOff = await slimCategoriesOff(client, grant.device, this.#clock);
       if (categoriesOff.length === 0) return grant;
-      return {
-        ...grant,
-        hint: `slim: ${categoriesOff.join(", ")} off; pass except: ["<name>"] or mode: "full"`,
-      };
+      const hint = `slim: ${categoriesOff.join(", ")} off; pass except: ["<name>"] or mode: "full"`;
+      // why: The output schema bounds `hint`; a catalog the contract accepts can list more than
+      // fits, and the hint is a courtesy that must never fail a lease already held.
+      return hint.length > SLIM_HINT_MAX_LENGTH ? grant : { ...grant, hint };
     });
   }
 

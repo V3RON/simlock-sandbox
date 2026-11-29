@@ -413,11 +413,31 @@ async function neverBackBeforeTheDeadline(): Promise<void> {
   expect(held.attempts).toHaveLength(7);
 }
 
+// why: the slim hint reads the catalog after the grant; a drop during that wait is a drop of a held lease.
+async function aDropDuringTheSlimHintReadIsRiddenOut(): Promise<void> {
+  const held = holdRemoteLease(() => ({
+    "catalog.get": () => NO_REPLY,
+    "lease.request": () => ({
+      ...detachedGrant,
+      device: { ...detachedGrant.device, mode: "slim" },
+    }),
+  }));
+  await vi.waitFor(() => expect(held.farm.requestTypes()).toContain("catalog.get"));
+  held.farm.connections[0]?.peer.dropped(1006, "");
+  await vi.waitFor(() => expect(held.stderr()).toContain("lost the connection"));
+  held.clock.advance(1_000);
+  await vi.waitFor(() => expect(held.stderr()).toContain("reconnected"));
+  held.signals.emit("SIGINT");
+  expect(await ends(held)).toBe(0);
+  expect(held.stderr()).not.toContain("DAEMON_CONNECTION_LOST");
+}
+
 describe("CLI: a held remote lease across a network drop", () => {
   it("a held remote lease rides out a network drop: it reconnects, renews and holds on until its deadline, ends by what the farm answers, and a queued request asks again", async () => {
     await rideOutADropBeforeTheDeadline();
     await neverBackBeforeTheDeadline();
     await aHeldLeaseOnAnHttpFarmReconnects();
+    await aDropDuringTheSlimHintReadIsRiddenOut();
     await reconnectAnswersDecideTheEnd();
     await silenceIsADropAndCtrlCWhileDisconnectedReleasesWithinABound();
     await dropWhileQueued();

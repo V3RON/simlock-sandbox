@@ -219,6 +219,7 @@ describe("simlock lease: the slim hint line", () => {
       const clock = new FakeClock(0);
       let catalogReads = 0;
       let finished = false;
+      let stdoutAtRead: string | undefined;
       const exit = runCli(
         ["lease", "--platform", platform ?? "ios", ...args, "--detach"],
         output.environmentWith({
@@ -227,6 +228,7 @@ describe("simlock lease: the slim hint line", () => {
             fakeClient({
               getCatalog: () => {
                 catalogReads += 1;
+                stdoutAtRead = output.stdout;
                 return read === undefined ? Promise.resolve(catalog) : read();
               },
               requestLease: () => Promise.resolve(grant),
@@ -236,6 +238,16 @@ describe("simlock lease: the slim hint line", () => {
         finished = true;
         return code;
       });
+      if (name.endsWith("past 2 s")) {
+        // why: the bound is 2 s, so just before it the command still waits and at it the command goes on.
+        await settle();
+        clock.advance(1_999);
+        await settle();
+        expect(finished, `${name}: still waiting just before 2 s`).toBe(false);
+        clock.advance(1);
+        await settle();
+        expect(finished, `${name}: answered at 2 s`).toBe(true);
+      }
       for (let tick = 0; tick < 60 && !finished; tick += 1) {
         await settle();
         clock.advance(100);
@@ -245,6 +257,11 @@ describe("simlock lease: the slim hint line", () => {
       expect(output.stdout, name).toContain(stdoutHas ?? `"id":"${grant.device.id}"`);
       expect(slimNotices(output.stderr), name).toEqual(line === undefined ? [] : [line]);
       expect(catalogReads, name).toBe(catalogCalls);
+      if (catalogCalls > 0) {
+        expect(stdoutAtRead, `${name}: the grant is printed before the hint is read`).toContain(
+          stdoutHas ?? `"id":"${grant.device.id}"`,
+        );
+      }
     }
   });
 });
