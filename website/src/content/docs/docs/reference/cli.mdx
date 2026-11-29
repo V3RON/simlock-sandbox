@@ -150,6 +150,14 @@ simlock lease --platform <ios|android> [--device <model> | --class <class>]
 | `--export-env` | Print the lease's environment as shell `export` lines in place of the JSON grant, for `eval "$(...)"`. | Off |
 | `--bind-pid <pid>` | Release the lease when this process exits, in place of the command's parent. Positive integer. Ignored with `--detach`. | The parent process |
 
+On a slim iOS simulator, after the grant the command writes one more line to stderr, naming the slim categories that are off on the device and the way to get them back:
+
+```json
+{"notice":"slim: widgets, siri, search, icloud, store, pim, web, family, health, photos, apps, messaging, connectivity, telemetry, mdm, other off; use --except <name> or --mode full"}
+```
+
+The names are the worker's slim categories minus the ones `--except` kept, read from the [catalog](#simlock-catalog) once after the grant. Through a gateway they are the categories any worker turns off. The line is absent on a full device, on Android, on a physical device, when every category is kept or the worker turns none off, and when the catalog read fails or takes over 2 seconds. It never changes the exit code, and with `--export-env` the export lines stay on stdout.
+
 Without `--detach`, the command renews the lease every third of its TTL and releases it on `SIGINT`, `SIGTERM`, or when the watched process exits. It exits:
 
 - 0 after it released the lease on request. The same signal or exit while the request still waits in the queue cancels the request and exits 0, with nothing printed on stdout.
