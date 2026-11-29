@@ -87,7 +87,7 @@ export async function awaitWithin<T>(
 }
 
 /** why: The longest a lease waits on the catalog for the slim hint: a hint must never slow a lease. */
-export const SLIM_HINT_TIMEOUT_MS = 2_000;
+const SLIM_HINT_TIMEOUT_MS = 2_000;
 
 export interface SlimHintClient {
   getCatalog(input: { platform: "ios" }): Promise<{
