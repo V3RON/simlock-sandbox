@@ -145,7 +145,6 @@ describe("simlock lease: the slim hint line", () => {
           ...detachedGrant,
           device: {
             ...detachedGrant.device,
-            mode: undefined,
             spec: { ...detachedGrant.device.spec, platform: "android" },
           },
         } as LeaseGrant,
