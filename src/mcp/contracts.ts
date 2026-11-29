@@ -44,7 +44,9 @@ export const leaseSimulatorCheckedInputSchema =
   leaseSimulatorInputSchema.superRefine(refuseModelWithClass());
 
 /** `lease.request`'s output verbatim -- the device/lease/timing grant. */
-export const leaseSimulatorOutputSchema = OPERATIONS["lease.request"].output;
+export const leaseSimulatorOutputSchema = OPERATIONS["lease.request"].output.extend({
+  hint: z.string().max(1024).optional(),
+});
 
 export const listDevicesInputSchema = OPERATIONS["catalog.get"].input;
 

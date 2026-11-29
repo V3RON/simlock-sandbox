@@ -7,7 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { SimlockError } from "../client/index.js";
 import { FakeSimlockClient, sampleGrant, startingStatus } from "./test-support.js";
-import { leaseSimulatorInputSchema } from "./contracts.js";
+import { leaseSimulatorInputSchema, leaseSimulatorOutputSchema } from "./contracts.js";
 import { call, connectedServer, text, waitFor } from "./test-server.js";
 
 describe("MCP server (smoke)", () => {
@@ -592,6 +592,142 @@ describe("MCP server (smoke)", () => {
       expect(progressEvents).toEqual([]);
     } finally {
       await close();
+    }
+  });
+});
+
+describe("MCP lease_simulator: the slim hint", () => {
+  const allSixteen = [
+    "widgets",
+    "siri",
+    "search",
+    "icloud",
+    "store",
+    "pim",
+    "web",
+    "family",
+    "health",
+    "photos",
+    "apps",
+    "messaging",
+    "connectivity",
+    "telemetry",
+    "mdm",
+    "other",
+  ];
+  const catalogOf = (platform: "ios" | "android", slimCategories: string[]) => ({
+    platforms: [
+      {
+        platform,
+        models: [],
+        runtimes: [],
+        modelRuntimes: {},
+        modelAliases: {},
+        modelClasses: {},
+        classDefaults: {},
+        slimCategories,
+      },
+    ],
+  });
+  const slimGrant = (except?: string[]) => {
+    const grant = sampleGrant();
+    return {
+      ...grant,
+      device: {
+        ...grant.device,
+        mode: "slim" as const,
+        ...(except === undefined ? {} : { except }),
+      },
+    };
+  };
+  const hint = (names: string[]) =>
+    `slim: ${names.join(", ")} off; pass except: ["<name>"] or mode: "full"`;
+
+  async function leased(options: {
+    grant: ReturnType<typeof sampleGrant>;
+    platform?: "ios" | "android";
+    args?: Record<string, unknown>;
+    getCatalog?: () => Promise<ReturnType<typeof catalogOf>>;
+    advanceMs?: number;
+  }) {
+    const client = new FakeSimlockClient();
+    client.requestLeaseImpl = () => Promise.resolve(options.grant);
+    client.getCatalogImpl =
+      options.getCatalog ?? (() => Promise.resolve(catalogOf("ios", allSixteen)));
+    const { mcpClient, clock, close } = await connectedServer(client);
+    try {
+      const pending = call(mcpClient, "lease_simulator", {
+        platform: options.platform ?? "ios",
+        ...options.args,
+      });
+      if (options.advanceMs !== undefined) {
+        await waitFor(() => client.calls.some((entry) => entry.method === "getCatalog"));
+        clock.advance(options.advanceMs);
+      }
+      const result = await pending;
+      const catalogCalls = client.calls.filter((entry) => entry.method === "getCatalog");
+      return { result, catalogCalls };
+    } finally {
+      await close();
+    }
+  }
+
+  it("answers an iOS slim grant with the grant plus a hint naming the categories off, in structuredContent and in the text", async () => {
+    const named = await leased({ grant: slimGrant() });
+    expect(named.result.isError).not.toBe(true);
+    expect(named.result.structuredContent).toEqual({ ...slimGrant(), hint: hint(allSixteen) });
+    expect(JSON.parse(text(named.result))).toEqual(named.result.structuredContent);
+    expect(named.catalogCalls[0]).toMatchObject({ input: { platform: "ios" } });
+    expect(leaseSimulatorOutputSchema.safeParse(named.result.structuredContent).success).toBe(true);
+
+    const kept = await leased({ grant: slimGrant(["store"]), args: { except: ["store"] } });
+    expect(kept.result.structuredContent).toEqual({
+      ...slimGrant(["store"]),
+      hint: hint(allSixteen.filter((name) => name !== "store")),
+    });
+
+    const android = sampleGrant();
+    const silent = {
+      full: { grant: sampleGrant(), expectCalls: 0 },
+      android: {
+        grant: {
+          ...android,
+          device: {
+            ...android.device,
+            spec: {
+              model: "Pixel 8",
+              osVersion: "35",
+              physical: false,
+              platform: "android" as const,
+            },
+          },
+        },
+        platform: "android" as const,
+        expectCalls: 0,
+      },
+      "catalog read rejects": {
+        grant: slimGrant(),
+        getCatalog: () => Promise.reject(new Error("daemon is gone")),
+      },
+      "catalog unanswered past 2 s": {
+        grant: slimGrant(),
+        getCatalog: () => new Promise<never>(() => {}),
+        advanceMs: 2_000,
+      },
+    };
+    for (const [name, { expectCalls, ...options }] of Object.entries(silent) as [
+      string,
+      Parameters<typeof leased>[0] & { expectCalls?: number },
+    ][]) {
+      const result = await leased(options);
+      expect(result.result.isError, name).not.toBe(true);
+      expect(result.result.structuredContent, name).toEqual(options.grant);
+      expect(JSON.parse(text(result.result)), name).toEqual(options.grant);
+      expect(
+        leaseSimulatorOutputSchema.safeParse(result.result.structuredContent).success,
+        name,
+      ).toBe(true);
+      if (expectCalls !== undefined) expect(result.catalogCalls.length, name).toBe(expectCalls);
     }
   });
 });
