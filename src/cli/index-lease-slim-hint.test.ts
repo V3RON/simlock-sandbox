@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CatalogGetOutput } from "../simlock-client/client.js";
+import type { CatalogGetOutput, LeaseGrant } from "../simlock-client/client.js";
 import { runCli } from "./index.js";
 import { detachedGrant, fakeClient, outputCapture } from "./test-index.js";
 
@@ -60,32 +60,133 @@ function slimNotices(stderr: string): string[] {
 }
 
 describe("simlock lease: the slim hint line", () => {
-  it("prints one stderr notice naming the categories a slim iOS lease has off, after the grant", async () => {
-    const cases = [
-      { args: [], except: undefined, named: ALL_SIXTEEN },
+  it("prints one stderr notice naming the categories a slim iOS lease has off, after the grant, and none otherwise", async () => {
+    const slimLine = (names: readonly string[]) =>
+      `slim: ${names.join(", ")} off; use --except <name> or --mode full`;
+    const withoutSiri = ALL_SIXTEEN.filter((name) => name !== "siri");
+    const noIosEntry: CatalogGetOutput = {
+      platforms: [{ ...iosCatalog(ALL_SIXTEEN).platforms[0]!, platform: "android" }],
+    };
+    const cases: {
+      name: string;
+      args: string[];
+      platform?: string;
+      grant: LeaseGrant;
+      catalog: CatalogGetOutput;
+      line: string | undefined;
+      catalogCalls: number;
+    }[] = [
       {
+        name: "all 16, no except",
+        args: [],
+        grant: slimGrant(),
+        catalog: iosCatalog(ALL_SIXTEEN),
+        line: slimLine(ALL_SIXTEEN),
+        catalogCalls: 1,
+      },
+      {
+        name: "except siri",
         args: ["--except", "siri"],
-        except: ["siri"],
-        named: ALL_SIXTEEN.filter((name) => name !== "siri"),
+        grant: slimGrant(["siri"]),
+        catalog: iosCatalog(ALL_SIXTEEN),
+        line: slimLine(withoutSiri),
+        catalogCalls: 1,
+      },
+      {
+        name: "except covers the list",
+        args: ["--except", "siri,store"],
+        grant: slimGrant(["siri", "store"]),
+        catalog: iosCatalog(["siri", "store"]),
+        line: undefined,
+        catalogCalls: 1,
+      },
+      {
+        name: "catalog slimCategories empty",
+        args: [],
+        grant: slimGrant(),
+        catalog: iosCatalog([]),
+        line: undefined,
+        catalogCalls: 1,
+      },
+      {
+        name: "catalog slimCategories absent",
+        args: [],
+        grant: slimGrant(),
+        catalog: {
+          platforms: [{ ...iosCatalog([]).platforms[0]!, slimCategories: undefined }],
+        } as CatalogGetOutput,
+        line: undefined,
+        catalogCalls: 1,
+      },
+      {
+        name: "no iOS catalog entry",
+        args: [],
+        grant: slimGrant(),
+        catalog: noIosEntry,
+        line: undefined,
+        catalogCalls: 1,
+      },
+      {
+        name: "full",
+        args: ["--mode", "full"],
+        grant: detachedGrant,
+        catalog: iosCatalog(ALL_SIXTEEN),
+        line: undefined,
+        catalogCalls: 0,
+      },
+      {
+        name: "Android",
+        args: [],
+        platform: "android",
+        grant: {
+          ...detachedGrant,
+          device: {
+            ...detachedGrant.device,
+            mode: undefined,
+            spec: { ...detachedGrant.device.spec, platform: "android" },
+          },
+        } as LeaseGrant,
+        catalog: iosCatalog(ALL_SIXTEEN),
+        line: undefined,
+        catalogCalls: 0,
+      },
+      {
+        name: "physical",
+        args: ["--physical"],
+        grant: {
+          ...detachedGrant,
+          device: {
+            ...detachedGrant.device,
+            physical: true,
+            spec: { ...detachedGrant.device.spec, physical: true },
+            class: "phone",
+          },
+        } as LeaseGrant,
+        catalog: iosCatalog(ALL_SIXTEEN),
+        line: undefined,
+        catalogCalls: 0,
       },
     ];
-    for (const { args, except, named } of cases) {
+    for (const { name, args, platform, grant, catalog, line, catalogCalls } of cases) {
       const output = outputCapture();
+      let catalogReads = 0;
       const exitCode = await runCli(
-        ["lease", "--platform", "ios", "--mode", "slim", ...args, "--detach"],
+        ["lease", "--platform", platform ?? "ios", ...args, "--detach"],
         output.environmentWith({
           connectAdmin: async () =>
             fakeClient({
-              getCatalog: () => Promise.resolve(iosCatalog(ALL_SIXTEEN)),
-              requestLease: () => Promise.resolve(slimGrant(except)),
+              getCatalog: () => {
+                catalogReads += 1;
+                return Promise.resolve(catalog);
+              },
+              requestLease: () => Promise.resolve(grant),
             }),
         }),
       );
-      expect(exitCode).toBe(0);
-      expect(JSON.parse(output.stdout)).toMatchObject({ device: { mode: "slim" } });
-      expect(slimNotices(output.stderr)).toEqual([
-        `slim: ${named.join(", ")} off; use --except <name> or --mode full`,
-      ]);
+      expect(exitCode, name).toBe(0);
+      expect(JSON.parse(output.stdout), name).toMatchObject({ device: { id: grant.device.id } });
+      expect(slimNotices(output.stderr), name).toEqual(line === undefined ? [] : [line]);
+      expect(catalogReads, name).toBe(catalogCalls);
     }
   });
 });
