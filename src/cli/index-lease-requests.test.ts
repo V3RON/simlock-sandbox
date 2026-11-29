@@ -7,10 +7,12 @@ import {
   FakeSystemStats,
 } from "../ports/index.js";
 import { waitingRequestSchema } from "../contract/index.js";
+import type { LeaseGrant } from "../admin/index.js";
 import type { DeviceRecoveredPush, DeviceUnhealthyPush } from "../simlock-client/client.js";
 import { runCli, type CliEnvironment } from "./index.js";
 import { buildCliEnvironment } from "./environment.js";
 import {
+  detachedGrant,
   fakeClient,
   gibibyte,
   outputCapture,
@@ -469,7 +471,14 @@ describe("CLI: holder renew and release (ADR 0004 §2)", () => {
     });
     const runPromise = runCli(
       ["lease", "--platform", "ios", "--device", "iPhone 17 Pro"],
-      output.environmentWith({ clock, connectAdmin: async () => client }),
+      output.environmentWith({
+        clock,
+        adminTokenFromEnv: "admin-secret",
+        connectAdmin: async (resolveCredential) => {
+          await resolveCredential();
+          return client;
+        },
+      }),
     );
     await settle();
     leaseLostListener?.({ deviceId: "dev_1", leaseId: "lse_1", reason: "ttl-backstop" });
@@ -984,5 +993,154 @@ describe("simlock lease: a request names a model, a class, or nothing", () => {
     expect(output.stdout).toBe(
       "Request req_1: a, ios class phone >=18 <26, queued at 1, waiting 0s\n",
     );
+  });
+});
+
+describe("CLI: the slim hint line", () => {
+  const allSixteen = [
+    "widgets",
+    "siri",
+    "search",
+    "icloud",
+    "store",
+    "pim",
+    "web",
+    "family",
+    "health",
+    "photos",
+    "apps",
+    "messaging",
+    "connectivity",
+    "telemetry",
+    "mdm",
+    "other",
+  ];
+  const catalogOf = (slimCategories?: string[], platform = "ios") => ({
+    platforms: [
+      {
+        platform: platform as "ios",
+        models: [],
+        runtimes: [],
+        modelRuntimes: {},
+        modelAliases: {},
+        modelClasses: {},
+        classDefaults: {},
+        ...(slimCategories === undefined ? {} : { slimCategories }),
+      },
+    ],
+  });
+  const slimGrant = (except?: string[]): LeaseGrant => ({
+    ...detachedGrant,
+    device: {
+      ...detachedGrant.device,
+      mode: "slim",
+      ...(except === undefined ? {} : { except }),
+    },
+  });
+  const hint = (names: string[]) =>
+    JSON.stringify({
+      notice: `slim: ${names.join(", ")} off; use --except <name> or --mode full`,
+    });
+
+  async function lease(options: {
+    flags?: string[];
+    grant?: LeaseGrant;
+    getCatalog?: () => Promise<ReturnType<typeof catalogOf>>;
+    platform?: string;
+    advanceMs?: number;
+  }) {
+    const output = outputCapture();
+    const clock = new FakeClock(0);
+    const calls: unknown[] = [];
+    const client = fakeClient({
+      requestLease: () => Promise.resolve(options.grant ?? slimGrant()),
+      getCatalog: (input) => {
+        calls.push(input);
+        return (options.getCatalog ?? (() => Promise.resolve(catalogOf(allSixteen))))();
+      },
+    });
+    const done = runCli(
+      ["lease", "--platform", options.platform ?? "ios", "--detach", ...(options.flags ?? [])],
+      output.environmentWith({
+        clock,
+        adminTokenFromEnv: "admin-secret",
+        connectAdmin: async (resolveCredential) => {
+          await resolveCredential();
+          return client;
+        },
+      }),
+    );
+    await settle();
+    if (options.advanceMs !== undefined) {
+      clock.advance(options.advanceMs);
+      await settle();
+    }
+    const exitCode = await done;
+    return { exitCode, calls, stdout: output.stdout, stderr: output.stderr };
+  }
+
+  it("prints one stderr notice naming the slim categories off after an iOS slim grant, and nothing else changes", async () => {
+    const named = await lease({});
+    expect(named.exitCode).toBe(0);
+    expect(named.stderr).toBe(`${hint(allSixteen)}\n`);
+    expect(named.calls).toEqual([{ platform: "ios" }]);
+    expect(JSON.parse(named.stdout)).toMatchObject({ lease: { id: "lse_env" } });
+
+    const kept = await lease({ grant: slimGrant(["siri"]) });
+    expect(kept.stderr).toBe(`${hint(allSixteen.filter((name) => name !== "siri"))}\n`);
+
+    const silent = {
+      "except covers the list": {
+        grant: slimGrant(["a", "b"]),
+        getCatalog: () => Promise.resolve(catalogOf(["a", "b"])),
+      },
+      "empty slimCategories": { getCatalog: () => Promise.resolve(catalogOf([])) },
+      "absent slimCategories": { getCatalog: () => Promise.resolve(catalogOf()) },
+      "no iOS entry": { getCatalog: () => Promise.resolve(catalogOf(allSixteen, "android")) },
+      "full grant": { grant: detachedGrant, expectCalls: 0 },
+      android: {
+        platform: "android",
+        grant: {
+          ...detachedGrant,
+          device: {
+            ...detachedGrant.device,
+            spec: { physical: false, model: "Pixel 8", osVersion: "35", platform: "android" },
+          },
+        } as LeaseGrant,
+        expectCalls: 0,
+      },
+      physical: {
+        grant: {
+          ...detachedGrant,
+          device: {
+            physical: true,
+            id: "device-1",
+            driverDeviceId: "ABCD",
+            spec: { physical: true, model: "iPhone 15 Pro", osVersion: "18.4", platform: "ios" },
+          },
+        } as LeaseGrant,
+        expectCalls: 0,
+      },
+      "catalog rejects": { getCatalog: () => Promise.reject(new Error("daemon is gone")) },
+      "catalog unanswered past 2 s": {
+        getCatalog: () => new Promise<never>(() => {}),
+        advanceMs: 2_000,
+      },
+    } satisfies Record<string, Parameters<typeof lease>[0] & { expectCalls?: number }>;
+    for (const [name, { expectCalls, ...options }] of Object.entries(silent) as [
+      string,
+      Parameters<typeof lease>[0] & { expectCalls?: number },
+    ][]) {
+      const result = await lease(options);
+      expect(result.stderr, name).toBe("");
+      expect(result.exitCode, name).toBe(0);
+      expect(JSON.parse(result.stdout), name).toMatchObject({ lease: { id: "lse_env" } });
+      if (expectCalls !== undefined) expect(result.calls.length, name).toBe(expectCalls);
+    }
+
+    const exported = await lease({ flags: ["--export-env"] });
+    expect(exported.stderr).toBe(`${hint(allSixteen)}\n`);
+    expect(exported.stdout).not.toContain("slim:");
+    expect(exported.exitCode).toBe(0);
   });
 });

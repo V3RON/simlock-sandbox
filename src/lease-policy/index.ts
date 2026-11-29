@@ -86,6 +86,26 @@ export async function awaitWithin<T>(
   }
 }
 
+/** why: The longest a lease waits on the catalog for the slim hint: a hint must never slow a lease. */
+export const SLIM_HINT_TIMEOUT_MS = 2_000;
+
+export interface SlimHintClient {
+  getCatalog(input: { platform: "ios" }): Promise<{
+    readonly platforms: readonly {
+      readonly platform: string;
+      readonly slimCategories?: readonly string[];
+    }[];
+  }>;
+}
+
+export async function slimCategoriesOff(
+  _client: SlimHintClient,
+  _device: { readonly mode?: string; readonly except?: readonly string[] },
+  _clock: Clock,
+): Promise<readonly string[]> {
+  return [];
+}
+
 /**
  * why: The subset of a `LeaseRecord` renewal needs back: the width the lease now has, and when it
  * ends. `ttlMs` is optional only so a caller with an older record shape (or a test double
