@@ -1,6 +1,6 @@
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -168,6 +168,16 @@ describe("ensureOwnedRoot", () => {
     await expect(ensure(filesystem)).resolves.toBe(root);
     await expect(filesystem.readFile(markerPath)).resolves.toBe(original);
     await expect(filesystem.readdir(parent)).resolves.toEqual(["ios"]);
+  });
+
+  it("creates a root directly under a filesystem root when a recursive mkdir of that root fails EPERM, as on Windows (#122)", async () => {
+    const filesystem = new RootRefusingMkdirpFilesystem(uid);
+    const driveRoot = resolve("/simlock-devices");
+
+    await expect(ensure(filesystem, { path: driveRoot })).resolves.toBe(driveRoot);
+    await expect(filesystem.readFile(join(driveRoot, OWNED_ROOT_MARKER_FILE))).resolves.toContain(
+      '"owner": "simlock"',
+    );
   });
 
   it.each(["EPERM", "EACCES"])(
@@ -498,6 +508,20 @@ class SwappedRootFilesystem extends MemoryFilesystem {
 class UmaskedFilesystem extends MemoryFilesystem {
   async mkdir(path: string, options: { readonly mode?: number } = {}): Promise<void> {
     await super.mkdir(path, { mode: (options.mode ?? 0o777) & ~0o277 });
+  }
+}
+
+/** why: #122. Node on Windows rejects a recursive `mkdir` of a drive root (`D:\\`) with EPERM although it exists. */
+class RootRefusingMkdirpFilesystem extends MemoryFilesystem {
+  async mkdirp(path: string, options?: { readonly mode?: number }): Promise<void> {
+    if (dirname(path) === path) {
+      const error: NodeJS.ErrnoException = new Error(
+        `EPERM: operation not permitted, mkdir '${path}'`,
+      );
+      error.code = "EPERM";
+      throw error;
+    }
+    await super.mkdirp(path, options);
   }
 }
 

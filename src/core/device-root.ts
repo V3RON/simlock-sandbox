@@ -103,9 +103,14 @@ async function createRoot(context: RootContext): Promise<boolean> {
     return false;
   }
 
-  await attempt(context, "its parent directory could not be created", () =>
-    filesystem.mkdirp(dirname(root)),
-  );
+  // why: Node on Windows rejects a recursive `mkdir` of a root (`D:\`, a UNC share root) with
+  // `EPERM` although it exists, so a root parent is left alone (#122).
+  const parent = dirname(root);
+  if (dirname(parent) !== parent) {
+    await attempt(context, "its parent directory could not be created", () =>
+      filesystem.mkdirp(parent),
+    );
+  }
 
   const staging = stagingPath(root, context.idGenerator, context.pid);
   try {
