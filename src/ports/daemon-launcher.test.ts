@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 
 import { FakeDaemonLauncher, NodeDaemonLauncher, startErrorFrom } from "./daemon-launcher.js";
 import { launcherFor } from "./service-launcher.js";
@@ -14,6 +14,11 @@ import {
   type ServiceState,
   TaskSchedulerServiceManager,
 } from "./index.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, chmod: vi.fn(actual.chmod), mkdir: vi.fn(actual.mkdir) };
+});
 
 describe("NodeDaemonLauncher", () => {
   it("rejects asynchronous spawn failures", async () => {
@@ -116,6 +121,60 @@ describe("NodeDaemonLauncher", () => {
       }
     },
   );
+
+  it("starts the daemon with a SIMLOCK_HOME directly under a drive root, made owner-only, though Windows refuses a recursive mkdir of the root (#159)", async () => {
+    // why: Node on Windows rejects `mkdir("D:\\", { recursive: true })` with EPERM although the
+    // drive exists (Node's `fs.mkdir` docs); on POSIX the same call for `/` succeeds. The fake gives
+    // this host's root that Windows behaviour, and keeps the home under it in memory so the test
+    // writes nothing at the real root.
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const directory = await mkdtemp(join(tmpdir(), "simlock-launcher-"));
+    const logPath = join(directory, "daemon.log");
+    const driveRoot = parse(directory).root;
+    const home = join(driveRoot, `simlock-verify-${process.pid}`);
+    const homeModes: { mkdir?: number; chmod?: number } = {};
+    vi.mocked(mkdir).mockImplementation((async (path, options) => {
+      const recursive = typeof options === "object" && options?.recursive === true;
+      if (path === driveRoot && recursive) {
+        throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${driveRoot}'`), {
+          code: "EPERM",
+          path: driveRoot,
+          syscall: "mkdir",
+        });
+      }
+      if (path === home) {
+        homeModes.mkdir = typeof options === "object" ? Number(options?.mode) : Number(options);
+        return undefined;
+      }
+      return actual.mkdir(path, options);
+    }) as typeof mkdir);
+    vi.mocked(chmod).mockImplementation(async (path, mode) => {
+      if (path === home) {
+        homeModes.chmod = Number(mode);
+        return;
+      }
+      await actual.chmod(path, mode);
+    });
+    try {
+      const launching = new NodeDaemonLauncher({
+        args: ["-e", "console.log(process.env.SIMLOCK_HOME)"],
+        command: process.execPath,
+        logPath,
+        simlockHome: home,
+      }).launch();
+
+      await expect(launching).resolves.toEqual({
+        exited: expect.any(Promise),
+        readOutput: expect.any(Function),
+      });
+      await expect.poll(async () => (await readFile(logPath, "utf8")).trim()).toBe(home);
+      expect(homeModes).toEqual({ mkdir: 0o700, chmod: 0o700 });
+    } finally {
+      vi.mocked(mkdir).mockImplementation(actual.mkdir);
+      vi.mocked(chmod).mockImplementation(actual.chmod);
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
 
   it("combines stdout and stderr in an append-only log", async () => {
     const directory = await mkdtemp(join(tmpdir(), "simlock-launcher-"));
