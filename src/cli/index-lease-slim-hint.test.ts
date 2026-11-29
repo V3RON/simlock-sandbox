@@ -96,6 +96,14 @@ describe("simlock lease: the slim hint line", () => {
         catalogCalls: 1,
       },
       {
+        name: "a category name with a control character prints escaped",
+        args: [],
+        grant: slimGrant(),
+        catalog: iosCatalog(["si\u001bri", "store"]),
+        line: slimLine(["si\\u001bri", "store"]),
+        catalogCalls: 1,
+      },
+      {
         name: "except covers the list",
         args: ["--except", "siri,store"],
         grant: slimGrant(["siri", "store"]),
